@@ -1,0 +1,110 @@
+# Tests, builds and tries out the exact files a release would ship.
+name: CI
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['plans/**', 'docs/**', '**.md']
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also test on macOS (costs 10x the minutes in a private repo)
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            host: x86_64-pc-windows-gnu
+            target: x86_64-pc-windows-gnu
+            exe: diskmop.exe
+          - name: linux-x64
+            os: ubuntu-latest
+            host: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
+            exe: diskmop
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # overrides rust-toolchain.toml, which names the Windows toolchain
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target ${{ matrix.target }} --no-self-update
+      - name: Third-party notices are up to date
+        run: python scripts/third-party-notices.py --check
+      - name: Unit tests
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Smoke test (English)
+        run: ./tests/smoke.ps1 -Exe target/${{ matrix.target }}/release/${{ matrix.exe }} -Root "$env:RUNNER_TEMP/fakehome-en" -Lang en
+      - name: Smoke test (Vietnamese)
+        run: ./tests/smoke.ps1 -Exe target/${{ matrix.target }}/release/${{ matrix.exe }} -Root "$env:RUNNER_TEMP/fakehome-vi" -Lang vi
+      - name: Package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "target/${{ matrix.target }}/release/${{ matrix.exe }}"
+          $version = (& "./$exe" --version).Split(' ')[1]
+          New-Item -ItemType Directory pack, dist | Out-Null
+          Copy-Item $exe, LICENSE, README.md, PRIVACY.md, CONTRIBUTING.md, THIRD-PARTY-NOTICES.txt pack
+          New-Item -ItemType Directory pack/docs | Out-Null
+          Copy-Item docs/known-issues.md pack/docs
+          $name = "diskmop-$version-${{ matrix.name }}"
+          if ($IsWindows) { Compress-Archive pack/* "dist/$name.zip" } else { tar -czf "dist/$name.tar.gz" -C pack . }
+          Get-ChildItem dist | Get-FileHash | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diskmop-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # diskmop only shows things on macOS for now, so this checks exactly that and ships nothing
+  macos:
+    if: inputs.macos
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Unit tests
+        run: cargo test --workspace --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Smoke test (English)
+        run: ./tests/smoke.ps1 -Exe target/release/diskmop -Root "$env:RUNNER_TEMP/fakehome-en" -Lang en
+      - name: Smoke test (Vietnamese)
+        run: ./tests/smoke.ps1 -Exe target/release/diskmop -Root "$env:RUNNER_TEMP/fakehome-vi" -Lang vi

@@ -1,0 +1,7 @@
+# Bytes as committed: a CRLF checkout would change scripts and the generated notices.
+* -text
+# Left out of `git archive`, which is how the public copy is made.
+plans export-ignore
+CLAUDE.md export-ignore
+docs/market-research.md export-ignore
+scripts/make-public-snapshot.ps1 export-ignore

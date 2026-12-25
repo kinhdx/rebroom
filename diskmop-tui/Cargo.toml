@@ -1,0 +1,15 @@
+[package]
+name = "diskmop-tui"
+version = "0.1.0-beta.3"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Terminal UI for diskmop"
+
+[dependencies]
+diskmop-core = { path = "../diskmop-core" }
+ratatui = "0.29"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+
+[[bin]]
+name = "diskmop"
+path = "src/main.rs"

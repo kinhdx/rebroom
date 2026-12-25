@@ -1,0 +1,24 @@
+PackageIdentifier: kinhdx.diskmop
+PackageVersion: 0.1.0-beta.3
+PackageLocale: en-US
+Publisher: kinhdx
+PublisherUrl: https://github.com/kinhdx
+PackageName: diskmop
+PackageUrl: https://github.com/kinhdx/diskmop
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/kinhdx/diskmop/blob/main/LICENSE
+PrivacyUrl: https://github.com/kinhdx/diskmop/blob/main/PRIVACY.md
+ShortDescription: Finds and safely cleans what a developer machine can get back.
+Description: |-
+  Terminal tool that finds dependency and build folders, package-manager caches, AI models and
+  AI-tool caches, old temp files, Docker leftovers, oversized WSL disk files and duplicate files.
+  Scanning is read-only, logins are kept, and nothing is removed until it is ticked and confirmed.
+  No network code and no telemetry.
+Tags:
+  - cleanup
+  - disk-space
+  - developer-tools
+  - cli
+  - tui
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
