@@ -77,7 +77,14 @@ keys and placeholders and that the code uses exactly the keys in the files.
 
 ## Install
 
-Download the archive for your system from the [Releases page](https://github.com/kinhdx/diskmop/releases), check it against `SHA256SUMS`, unpack it
+Windows, with [Scoop](https://scoop.sh):
+
+```
+scoop bucket add diskmop https://github.com/kinhdx/scoop-diskmop
+scoop install diskmop
+```
+
+Or download the archive for your system from the [Releases page](https://github.com/kinhdx/diskmop/releases), check it against `SHA256SUMS`, unpack it
 and put `diskmop` in a folder on your `PATH`. The beta is not code-signed, so Windows SmartScreen shows
 a warning: see [known issues](docs/known-issues.md). The scheduled check only exists after you turn it
 on with `diskmop schedule on`.
