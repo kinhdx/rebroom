@@ -89,6 +89,9 @@ and put `diskmop` in a folder on your `PATH`. The beta is not code-signed, so Wi
 a warning: see [known issues](docs/known-issues.md). The scheduled check only exists after you turn it
 on with `diskmop schedule on`.
 
+A paid desktop app for Windows is planned; this command-line tool stays free and open source.
+[Get notified when the app is ready](https://kinhdx.github.io/diskmop/).
+
 ## Safe defaults (asked before changing)
 
 - **L — keep logins (default ON).** When cleaning browser, Electron/AI-tool and temp folders, anything that
