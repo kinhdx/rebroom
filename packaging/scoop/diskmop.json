@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/kinhdx/diskmop/releases/download/v0.1.0-beta.3/diskmop-0.1.0-beta.3-windows-x64.zip",
-            "hash": "SHA256_OF_THE_ZIP"
+            "hash": "c71851d781bb3708a14e68c25f9eefdcd5644f80e34cb03ba14f29db95187c8f"
         }
     },
     "bin": "diskmop.exe",
