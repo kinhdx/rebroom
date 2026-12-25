@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/kinhdx/rebroom/releases/download/v0.1.0-beta.4/rebroom-0.1.0-beta.4-windows-x64.zip",
-            "hash": "SHA256_OF_THE_ZIP"
+            "hash": "39f96ed2f8007ea9aa63940ef90c07a5da0b6521fc9fd76a9d7eb98e21f0e012"
         }
     },
     "bin": "rebroom.exe",
