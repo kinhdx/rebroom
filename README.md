@@ -1,11 +1,11 @@
-# diskmop
+# rebroom
 
 Terminal tool (Windows; Linux tested; macOS view only for now) that finds and safely cleans data
 you can get back: dependency/build folders of dev projects, package-manager caches, caches of AI
 tools and editors, old temp files, duplicate files and forgotten dev processes.
 
 ```
- diskmop                                Disk C  ▰▰▰▰▰▰▰▰▰▰  9.9 GB free · low    RAM  ▰▰▰▰▰▰▰▰▰▱  1.4 GB free
+ rebroom                                Disk C  ▰▰▰▰▰▰▰▰▰▰  9.9 GB free · low    RAM  ▰▰▰▰▰▰▰▰▰▱  1.4 GB free
 
 ╭ Categories ───────────── ← → ╮ ╭ Dev projects ──────────────────────────────────────────── 6 items ╮
 │  ▌ 1  Dev projects     1 MB  │ │  Project dependencies and build output — reinstall / rebuild      │
@@ -22,9 +22,9 @@ tools and editors, old temp files, duplicate files and forgotten dev processes.
 
 (The screen on the test tree of this repository, shortened.)
 
-![The first five category screens of diskmop, drawn by the program on the test tree of this repository](docs/img/diskmop-demo.gif)
+![The first five category screens of rebroom, drawn by the program on the test tree of this repository](docs/img/rebroom-demo.gif)
 
-## Why diskmop
+## Why rebroom
 
 - **It knows where a developer's disk goes.** Dependency and build folders, package caches, AI models
   one by one (Hugging Face, Ollama, LM Studio), editor and AI-tool caches, Docker leftovers, and the
@@ -35,7 +35,7 @@ tools and editors, old temp files, duplicate files and forgotten dev processes.
 - **Nothing is removed until you tick it and confirm.** Every path is checked again right before removal.
 - **One file, no network code, no telemetry.** See [PRIVACY.md](PRIVACY.md).
 
-| | Disk Cleanup / Storage Sense | diskmop |
+| | Disk Cleanup / Storage Sense | rebroom |
 |---|---|---|
 | Windows temp files, Recycle Bin | yes | yes (temp entries older than 7 days) |
 | Dependency and build folders of projects | no | yes, recognised by a marker file |
@@ -51,27 +51,27 @@ files on another volume are refused), and old `/tmp` entries are only shown, nev
 WSL, Docker VHDX, the Recycle Bin size and `C:\` system files are Windows-only.
 
 ```
-diskmop        full-screen UI: category sidebar + one list (←→ category, space tick, d clean, ? help)
-diskmop scan   text report, deletes nothing
-diskmop clean "uv cache,npm cache" [--yes]
+rebroom        full-screen UI: category sidebar + one list (←→ category, space tick, d clean, ? help)
+rebroom scan   text report, deletes nothing
+rebroom clean "uv cache,npm cache" [--yes]
                clean items whose name contains one of the phrases (without --yes: show the plan only)
                --drop-logins     do not keep logins/sessions (default: keep)
                --allow-personal  allow personal data such as old AI chats (default: view only)
                item names follow the interface language ("Recycle Bin" / "Thùng rác")
-diskmop undo [--yes]
+rebroom undo [--yes]
                show the last cleanup; with --yes put back what went to the Recycle Bin / Trash
                (deleted caches and other actions cannot be undone, and the list says so)
-diskmop schedule on|off|status [--daily] [--min-gb N]
-               Windows: a Task Scheduler task runs `diskmop notify` every Monday (or every day)
+rebroom schedule on|off|status [--daily] [--min-gb N]
+               Windows: a Task Scheduler task runs `rebroom notify` every Monday (or every day)
                at 10:00 and shows a notification when N GB (default 5) can be freed or the disk
                is low (and at least 1 GB can be freed). It only scans and never deletes anything
 --card         with scan, or clean --yes: print a small summary card to share (no paths in it)
 --no-mouse     full-screen UI without the mouse (the mouse is on by default)
---lang en|vi   interface language; also DISKMOP_LANG. Default: the Windows display language
+--lang en|vi   interface language; also REBROOM_LANG. Default: the Windows display language
                (LC_ALL / LC_MESSAGES / LANG elsewhere), else English
 ```
 
-Interface text lives in `diskmop-core/locales/<lang>.toml` (`key = "text"`, `{name}` is filled in
+Interface text lives in `rebroom-core/locales/<lang>.toml` (`key = "text"`, `{name}` is filled in
 by the program) and is built into the binary. `cargo test` checks that every locale has the same
 keys and placeholders and that the code uses exactly the keys in the files.
 
@@ -80,17 +80,17 @@ keys and placeholders and that the code uses exactly the keys in the files.
 Windows, with [Scoop](https://scoop.sh):
 
 ```
-scoop bucket add diskmop https://github.com/kinhdx/scoop-diskmop
-scoop install diskmop
+scoop bucket add rebroom https://github.com/kinhdx/scoop-rebroom
+scoop install rebroom
 ```
 
-Or download the archive for your system from the [Releases page](https://github.com/kinhdx/diskmop/releases), check it against `SHA256SUMS`, unpack it
-and put `diskmop` in a folder on your `PATH`. The beta is not code-signed, so Windows SmartScreen shows
+Or download the archive for your system from the [Releases page](https://github.com/kinhdx/rebroom/releases), check it against `SHA256SUMS`, unpack it
+and put `rebroom` in a folder on your `PATH`. The beta is not code-signed, so Windows SmartScreen shows
 a warning: see [known issues](docs/known-issues.md). The scheduled check only exists after you turn it
-on with `diskmop schedule on`.
+on with `rebroom schedule on`.
 
 A paid desktop app for Windows is planned; this command-line tool stays free and open source.
-[Get notified when the app is ready](https://kinhdx.github.io/diskmop/).
+[Get notified when the app is ready](https://kinhdx.github.io/rebroom/).
 
 ## Safe defaults (asked before changing)
 
@@ -129,8 +129,8 @@ A paid desktop app for Windows is planned; this command-line tool stays free and
   Browsers keep most of their cache deletable, so usually only a file or two stays. Items moved
   to the Recycle Bin are not covered.
 - Items inside hidden tool folders (`~\.something`) are marked ⚠ and never bulk-selected.
-- Processes are matched by PID **and** start time; diskmop's own terminal/shell chain and system processes are never offered.
-- Every action is logged to `%LOCALAPPDATA%\diskmop\diskmop-YYYY-MM-DD.log`.
+- Processes are matched by PID **and** start time; rebroom's own terminal/shell chain and system processes are never offered.
+- Every action is logged to `%LOCALAPPDATA%\rebroom\rebroom-YYYY-MM-DD.log`.
 
 ## Build
 
@@ -139,7 +139,7 @@ Uses the GNU Rust toolchain (pinned in `rust-toolchain.toml`; MSVC build tools a
 
 ```
 cargo build --release
-copy target\release\diskmop.exe %LOCALAPPDATA%\Programs\diskmop\
+copy target\release\rebroom.exe %LOCALAPPDATA%\Programs\rebroom\
 ```
 
 Linux binary, cross-built on Windows (static musl, no C toolchain needed):
@@ -154,12 +154,12 @@ Tests on a synthetic tree (never the real profile). Build one with `tests\make-f
 <dir>\fakehome` on Windows or `sh tests/make-fake-home.sh <dir>/fakehome` on Linux:
 
 ```
-diskmop scan --home <dir>                 scan a fake profile
-diskmop scan --home <dir> --auto-delete   clean everything found in it
-diskmop --render-test [--home <dir>]      draw every screen into an in-memory terminal
+rebroom scan --home <dir>                 scan a fake profile
+rebroom scan --home <dir> --auto-delete   clean everything found in it
+rebroom --render-test [--home <dir>]      draw every screen into an in-memory terminal
 ```
 
-`tests/smoke.ps1 -Exe <diskmop> -Root <dir>/fakehome -Lang en|vi` does all of this in one go (Windows
+`tests/smoke.ps1 -Exe <rebroom> -Root <dir>/fakehome -Lang en|vi` does all of this in one go (Windows
 PowerShell or `pwsh`) and checks on disk what was removed and what was kept.
 
 ### Release
@@ -189,7 +189,7 @@ the labels and numbers.
 
 ## Privacy
 
-No telemetry and no network access: diskmop has no networking code or HTTP dependency. It only runs
+No telemetry and no network access: rebroom has no networking code or HTTP dependency. It only runs
 local programs: the tools it reports on (`wsl`, `docker`, `ollama`, `powershell` for VHDX
 compaction), the system's own helpers (`schtasks` and `conhost` for the scheduled check,
 `powershell` for its notification, `notify-send` / `osascript` / `kill` / `pkill` elsewhere), and

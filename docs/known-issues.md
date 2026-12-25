@@ -6,29 +6,29 @@ The beta is not code-signed, so SmartScreen can show "Windows protected your PC"
 first, then choose **More info > Run anyway**:
 
 ```
-Get-FileHash .\diskmop-<version>-windows-x64.zip
+Get-FileHash .\rebroom-<version>-windows-x64.zip
 ```
 
 The hash must equal the one in `SHA256SUMS` on the release page. If they differ, do not run it.
 
-## An antivirus flags diskmop or its scheduled task
+## An antivirus flags rebroom or its scheduled task
 
-`diskmop schedule on` creates a task that starts `conhost --headless diskmop notify`, and the
+`rebroom schedule on` creates a task that starts `conhost --headless rebroom notify`, and the
 notification is shown by `powershell -EncodedCommand`. Malware uses the same building blocks, so a
 scanner may object. The task only exists after you turn it on; it scans, shows a notification and
-deletes nothing. `diskmop schedule off` removes it.
+deletes nothing. `rebroom schedule off` removes it.
 
 A false alarm can be reported to Microsoft at https://www.microsoft.com/wdsi/filesubmission.
 
-## Before you uninstall or move diskmop
+## Before you uninstall or move rebroom
 
-Run `diskmop schedule off` first. The task stores the full path of the program and fails every time
+Run `rebroom schedule off` first. The task stores the full path of the program and fails every time
 once the program is gone. Then delete the program and, if you like, its data folder
 (see `PRIVACY.md`).
 
 ## Cleaning
 
-- Deleted caches and build folders cannot be brought back; `diskmop undo` only restores what went to
+- Deleted caches and build folders cannot be brought back; `rebroom undo` only restores what went to
   the Recycle Bin or Trash, and only from the last cleanup.
 - Files a running program holds open stay behind. The result names the program (Windows only, and
   not for items moved to the Recycle Bin). Close it and clean again.

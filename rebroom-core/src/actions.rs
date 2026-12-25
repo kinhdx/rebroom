@@ -391,7 +391,7 @@ mod marker_tests {
 
     #[test]
     fn app_closed_marker_blocks_while_the_app_runs() {
-        let root = std::env::temp_dir().join(format!("diskmop-marker-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rebroom-marker-test-{}", std::process::id()));
         let home = root.join("fakehome");
         let ctx = Ctx::new(Some(home.clone()));
         let dir = ctx.temp.join("vscode-stable-user-x64");

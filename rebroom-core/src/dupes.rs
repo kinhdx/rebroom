@@ -192,13 +192,13 @@ mod tests {
     use super::*;
 
     /// Run by hand on a machine with a real sync folder (it cannot be faked):
-    /// `DISKMOP_SYNC_DIR=<folder> cargo test -- --ignored --nocapture walks_a_real_sync_folder`.
+    /// `REBROOM_SYNC_DIR=<folder> cargo test -- --ignored --nocapture walks_a_real_sync_folder`.
     /// Prints how many files the duplicate search sees there, to compare with a count made
     /// outside the program.
     #[test]
     #[ignore]
     fn walks_a_real_sync_folder() {
-        let dir = std::env::var_os("DISKMOP_SYNC_DIR").expect("set DISKMOP_SYNC_DIR");
+        let dir = std::env::var_os("REBROOM_SYNC_DIR").expect("set REBROOM_SYNC_DIR");
         let (ctr, out) = (AtomicU64::new(0), Mutex::new(Vec::new()));
         walk(Path::new(&dir), &ctr, &out);
         println!("files seen: {}", ctr.load(Ordering::Relaxed));

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Full-screen terminal UI (ratatui): category sidebar, one list panel, contextual key hints, confirm before acting.
 
-use diskmop_core::fsx::{self, age_days, human};
-use diskmop_core::model::{Action, Cat, Ctx, Item, Shared, Status, NCAT};
-use diskmop_core::{t, tf};
+use rebroom_core::fsx::{self, age_days, human};
+use rebroom_core::model::{Action, Cat, Ctx, Item, Shared, Status, NCAT};
+use rebroom_core::{t, tf};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Flex, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -144,7 +144,7 @@ impl App {
                     let items = self.sh.items.lock().unwrap();
                     let sel: Vec<Item> = ids.iter().map(|&i| items[i].clone()).collect();
                     drop(items);
-                    diskmop_core::actions::run(self.ctx.clone(), self.sh.clone(), sel);
+                    rebroom_core::actions::run(self.ctx.clone(), self.sh.clone(), sel);
                     self.modal = Modal::Running;
                 } else {
                     self.modal = Modal::None;
@@ -343,7 +343,7 @@ impl App {
         for s in self.state.iter_mut() {
             s.select(Some(0));
         }
-        diskmop_core::scan::start(self.ctx.clone(), self.sh.clone());
+        rebroom_core::scan::start(self.ctx.clone(), self.sh.clone());
     }
 
     fn confirm(&mut self) {
@@ -547,7 +547,7 @@ impl App {
 
     fn draw_header(&self, f: &mut Frame, area: Rect) {
         let [left, right] = Layout::horizontal([Constraint::Length(12), Constraint::Fill(1)]).areas(area);
-        f.render_widget(Line::from(vec![" diskmop ".bold().fg(Color::Black).bg(theme::ACCENT)]), left);
+        f.render_widget(Line::from(vec![" rebroom ".bold().fg(Color::Black).bg(theme::ACCENT)]), left);
         let meter = |label: &str, free: u64, total: u64, disk: bool, cells: usize| -> Vec<Span<'static>> {
             let used = total.saturating_sub(free) as f64 / total.max(1) as f64;
             let n = ((used * cells as f64).round() as usize).min(cells);
@@ -748,7 +748,7 @@ impl App {
                 if let Status::Failed(e) = &it.status {
                     l.push(Line::from(tf!("ui.last_attempt_failed", e = e)).fg(theme::WARN));
                 } else {
-                    let paths: Vec<String> = it.paths.iter().take(2).map(|p| diskmop_core::scan::rel(&self.ctx, p)).collect();
+                    let paths: Vec<String> = it.paths.iter().take(2).map(|p| rebroom_core::scan::rel(&self.ctx, p)).collect();
                     let more = if it.paths.len() > 2 { tf!("ui.more_places", more = it.paths.len() - 2) } else { String::new() };
                     l.push(Line::from(format!("{}{more}", if paths.is_empty() { it.detail.clone() } else { paths.join("   ") })).fg(theme::MUTED));
                 }
@@ -876,11 +876,11 @@ fn bar(v: u64, max: u64, w: usize) -> String {
 
 /// Where the logs are, as the user would type it.
 const LOG_DIR_HINT: &str = if cfg!(windows) {
-    "%LOCALAPPDATA%\\diskmop\\"
+    "%LOCALAPPDATA%\\rebroom\\"
 } else if cfg!(target_os = "macos") {
-    "~/Library/Application Support/diskmop/"
+    "~/Library/Application Support/rebroom/"
 } else {
-    "~/.local/share/diskmop/"
+    "~/.local/share/rebroom/"
 };
 
 /// Shorten text at the end with "…".
@@ -1057,7 +1057,7 @@ pub fn render_selftest(ctx: Arc<Ctx>, sh: Arc<Shared>, w: u16, h: u16) -> std::i
         app.on_key(KeyCode::Esc); // any key other than Y keeps the safe default
     }
     assert!(!app.sh.drop_logins.load(Ordering::Relaxed) && !app.sh.allow_personal.load(Ordering::Relaxed));
-    // the result dialog after a cleanup with items in the bin points at `diskmop undo`, uncut
+    // the result dialog after a cleanup with items in the bin points at `rebroom undo`, uncut
     let (trash, other): (Vec<Item>, Vec<Item>) = app.sh.items.lock().unwrap().iter().cloned().partition(|i| i.action == Action::Trash);
     if let Some(t) = trash.first() {
         let mut res = vec![(t.id, Status::Done(t.bytes))];

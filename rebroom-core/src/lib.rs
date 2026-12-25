@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! diskmop-core — engine library: scanning, safe actions, dedup, platform integration.
+//! rebroom-core — engine library: scanning, safe actions, dedup, platform integration.
 //!
 //! This crate has no terminal dependency. A GUI front-end (Phase 7) can call
 //! the same API. User-facing strings come from `locales/<lang>.toml` (`t!`/`tf!`, see `i18n`).

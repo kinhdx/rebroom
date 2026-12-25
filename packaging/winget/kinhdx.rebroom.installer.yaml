@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: kinhdx.rebroom
+PackageVersion: 0.1.0-beta.4
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: rebroom.exe
+    PortableCommandAlias: rebroom
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/kinhdx/rebroom/releases/download/v0.1.0-beta.4/rebroom-0.1.0-beta.4-windows-x64.zip
+    InstallerSha256: SHA256_OF_THE_ZIP
+ManifestType: installer
+ManifestVersion: 1.28.0

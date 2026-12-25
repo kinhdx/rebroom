@@ -1,15 +1,15 @@
 [package]
-name = "diskmop-tui"
-version = "0.1.0-beta.3"
+name = "rebroom-tui"
+version = "0.1.0-beta.4"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Terminal UI for diskmop"
+description = "Terminal UI for rebroom"
 
 [dependencies]
-diskmop-core = { path = "../diskmop-core" }
+rebroom-core = { path = "../rebroom-core" }
 ratatui = "0.29"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
 [[bin]]
-name = "diskmop"
+name = "rebroom"
 path = "src/main.rs"

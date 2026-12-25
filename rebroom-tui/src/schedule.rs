@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Scheduled check that only notifies: `diskmop schedule on|off|status` manages a Task Scheduler
-//! task that runs `diskmop notify`. That command scans, and when enough can be freed (or the disk is
-//! low) shows a Windows notification. It never removes anything; the user opens diskmop to clean.
+//! Scheduled check that only notifies: `rebroom schedule on|off|status` manages a Task Scheduler
+//! task that runs `rebroom notify`. That command scans, and when enough can be freed (or the disk is
+//! low) shows a Windows notification. It never removes anything; the user opens rebroom to clean.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use diskmop_core::{fsx, model::*, t, tf};
+use rebroom_core::{fsx, model::*, t, tf};
 
 const GB: u64 = 1 << 30;
 pub const DEFAULT_MIN_GB: u64 = 5;
@@ -16,9 +16,9 @@ const LOW_DISK_MIN: u64 = GB;
 /// removes) the user's own schedule.
 fn task_name(ctx: &Ctx) -> &'static str {
     if ctx.test {
-        "diskmop notify (test)"
+        "rebroom notify (test)"
     } else {
-        "diskmop notify"
+        "rebroom notify"
     }
 }
 
@@ -26,7 +26,7 @@ fn last_file(ctx: &Ctx) -> PathBuf {
     ctx.logdir.join("notify-last.txt")
 }
 
-/// `diskmop notify`: scan, decide, notify. Returns what it found so the CLI can print it.
+/// `rebroom notify`: scan, decide, notify. Returns what it found so the CLI can print it.
 pub fn notify(ctx: &Ctx, sh: &Shared, min_gb: u64) {
     let items = sh.items.lock().unwrap().clone();
     let total: u64 = Cat::ALL.iter().filter(|c| **c != Cat::Ram).map(|c| crate::card::reclaimable(&items, *c)).sum();
@@ -53,7 +53,7 @@ pub fn notify(ctx: &Ctx, sh: &Shared, min_gb: u64) {
     );
     fsx::log_line(&ctx.logdir, &line);
     let _ = std::fs::create_dir_all(&ctx.logdir);
-    let _ = std::fs::write(last_file(ctx), format!("{}\t{}\t{}\t{}", diskmop_core::undo::now(), total, due as u8, shown.is_ok() as u8));
+    let _ = std::fs::write(last_file(ctx), format!("{}\t{}\t{}\t{}", rebroom_core::undo::now(), total, due as u8, shown.is_ok() as u8));
     println!("{}", if due { body } else { tf!("notify.below", size = fsx::human(total), min = min_gb) });
     if let Err(e) = shown {
         eprintln!("{}", tf!("notify.failed", e = e));
@@ -69,14 +69,14 @@ fn toast(title: &str, body: &str) -> Result<(), String> {
 $null=[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]
 $e=[Security.SecurityElement]
 $d=New-Object Windows.Data.Xml.Dom.XmlDocument
-$d.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$($e::Escape($env:DISKMOP_TOAST_TITLE))</text><text>$($e::Escape($env:DISKMOP_TOAST_BODY))</text></binding></visual></toast>")
+$d.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$($e::Escape($env:REBROOM_TOAST_TITLE))</text><text>$($e::Escape($env:REBROOM_TOAST_BODY))</text></binding></visual></toast>")
 $app='{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($d))"#;
     let utf16: Vec<u8> = SCRIPT.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let out = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &base64(&utf16)])
-        .env("DISKMOP_TOAST_TITLE", title)
-        .env("DISKMOP_TOAST_BODY", body)
+        .env("REBROOM_TOAST_TITLE", title)
+        .env("REBROOM_TOAST_BODY", body)
         .output()
         .map_err(|e| e.to_string())?;
     if out.status.success() {
@@ -89,7 +89,7 @@ $app='{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.e
 /// Elsewhere: `notify-send` when the desktop has it.
 #[cfg(not(windows))]
 fn toast(title: &str, body: &str) -> Result<(), String> {
-    match Command::new("notify-send").args(["--app-name=diskmop", title, body]).status() {
+    match Command::new("notify-send").args(["--app-name=rebroom", title, body]).status() {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => Err(format!("notify-send exited {:?}", s.code())),
         Err(e) => Err(e.to_string()),
@@ -113,7 +113,7 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// `diskmop schedule on|off|status`.
+/// `rebroom schedule on|off|status`.
 pub fn schedule(ctx: &Ctx, sub: Option<&str>, daily: bool, min_gb: u64) {
     if !cfg!(windows) {
         eprintln!("{}", t!("schedule.windows_only"));
@@ -160,7 +160,7 @@ fn create(ctx: &Ctx, daily: bool, min_gb: u64) -> Result<(), String> {
     let xml = format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>diskmop: scan and notify when space can be freed. Never deletes anything.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>rebroom: scan and notify when space can be freed. Never deletes anything.</Description></RegistrationInfo>
   <Triggers><CalendarTrigger><StartBoundary>2026-01-05T10:00:00</StartBoundary><Enabled>true</Enabled>{trigger}</CalendarTrigger></Triggers>
   <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
@@ -177,7 +177,7 @@ fn create(ctx: &Ctx, daily: bool, min_gb: u64) -> Result<(), String> {
         xml_escape(&conhost().to_string_lossy()),
         xml_escape(&args)
     );
-    let file = std::env::temp_dir().join(format!("diskmop-task-{}.xml", std::process::id()));
+    let file = std::env::temp_dir().join(format!("rebroom-task-{}.xml", std::process::id()));
     let mut bytes = vec![0xFF, 0xFE];
     bytes.extend(xml.encode_utf16().flat_map(|u| u.to_le_bytes()));
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
@@ -197,7 +197,7 @@ fn conhost() -> PathBuf {
 }
 
 fn lang_code() -> &'static str {
-    if diskmop_core::i18n::current() == diskmop_core::i18n::Lang::Vi {
+    if rebroom_core::i18n::current() == rebroom_core::i18n::Lang::Vi {
         "vi"
     } else {
         "en"
@@ -225,7 +225,7 @@ fn status(ctx: &Ctx) {
     match last_check(&last_file(ctx)) {
         Some((at, bytes, notified)) => println!(
             "{}",
-            tf!("schedule.last", when = diskmop_core::undo::when(at), size = fsx::human(bytes), result = if notified { t!("schedule.notified") } else { t!("schedule.quiet") })
+            tf!("schedule.last", when = rebroom_core::undo::when(at), size = fsx::human(bytes), result = if notified { t!("schedule.notified") } else { t!("schedule.quiet") })
         ),
         None => println!("{}", t!("schedule.never_ran")),
     }

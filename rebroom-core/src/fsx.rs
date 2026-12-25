@@ -572,13 +572,13 @@ fn trash_unix(p: &Path) -> Result<(), String> {
     }
 }
 
-/// Append one line to %LOCALAPPDATA%\diskmop\diskmop-YYYY-MM-DD.log (UTC timestamps).
+/// Append one line to %LOCALAPPDATA%\rebroom\rebroom-YYYY-MM-DD.log (UTC timestamps).
 pub fn log_line(dir: &Path, line: &str) {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let (y, m, d) = civil_from_days((secs / 86_400) as i64);
     let hms = secs % 86_400;
     let _ = fs::create_dir_all(dir);
-    let file = dir.join(format!("diskmop-{y:04}-{m:02}-{d:02}.log"));
+    let file = dir.join(format!("rebroom-{y:04}-{m:02}-{d:02}.log"));
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file) {
         let _ = writeln!(f, "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z {line}", hms / 3600, hms / 60 % 60, hms % 60);
     }
@@ -587,7 +587,7 @@ pub fn log_line(dir: &Path, line: &str) {
 pub fn log_path(dir: &Path) -> PathBuf {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let (y, m, d) = civil_from_days((secs / 86_400) as i64);
-    dir.join(format!("diskmop-{y:04}-{m:02}-{d:02}.log"))
+    dir.join(format!("rebroom-{y:04}-{m:02}-{d:02}.log"))
 }
 
 /// Howard Hinnant's days-from-epoch -> (year, month, day).

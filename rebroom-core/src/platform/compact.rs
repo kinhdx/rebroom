@@ -70,7 +70,7 @@ pub fn compact_vhdx(distro: &Distro) -> Result<CompactResult, String> {
     // WSL keeps every distro's disk attached until the whole utility VM stops, so the VHDX is
     // only released by `wsl --shutdown`. Never stop the user's other distros (Docker...) for them.
     // The target itself must be stopped too: whatever runs inside it (Docker containers,
-    // shells, editors) belongs to the user, so diskmop never stops it on their behalf.
+    // shells, editors) belongs to the user, so rebroom never stops it on their behalf.
     if distro.is_running() {
         return Err(crate::tf!("compact.running_stop_wsl_terminate_try", name = distro.name));
     }
@@ -176,7 +176,7 @@ try {{
 }
 
 fn optimize(vhdx: &Path) -> Result<String, String> {
-    let result = std::env::temp_dir().join(format!("diskmop-compact-{}.txt", std::process::id()));
+    let result = std::env::temp_dir().join(format!("rebroom-compact-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&result);
     let encoded = ps_encode(&helper_script(vhdx, &result));
     let out = if is_admin() {

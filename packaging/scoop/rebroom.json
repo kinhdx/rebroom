@@ -1,0 +1,28 @@
+{
+    "version": "0.1.0-beta.4",
+    "description": "Finds and safely cleans what a developer machine can get back: build folders, package caches, AI models and caches, duplicates.",
+    "homepage": "https://github.com/kinhdx/rebroom",
+    "license": "GPL-3.0-or-later",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/kinhdx/rebroom/releases/download/v0.1.0-beta.4/rebroom-0.1.0-beta.4-windows-x64.zip",
+            "hash": "SHA256_OF_THE_ZIP"
+        }
+    },
+    "bin": "rebroom.exe",
+    "pre_uninstall": "& \"$dir\\rebroom.exe\" schedule off | Out-Null",
+    "checkver": {
+        "github": "https://github.com/kinhdx/rebroom",
+        "regex": "v([\\d.]+(?:-beta\\.\\d+)?)"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/kinhdx/rebroom/releases/download/v$version/rebroom-$version-windows-x64.zip",
+                "hash": {
+                    "url": "$baseurl/SHA256SUMS"
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! diskmop-tui — terminal front-end for diskmop-core.
+//! rebroom-tui — terminal front-end for rebroom-core.
 
 mod card;
 mod schedule;
@@ -10,16 +10,16 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use diskmop_core::{fsx, model::*, scan, t, tf};
+use rebroom_core::{fsx, model::*, scan, t, tf};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |f: &str| args.iter().any(|a| a == f);
     let home = args.iter().position(|a| a == "--home").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let lang = args.iter().position(|a| a == "--lang").and_then(|i| args.get(i + 1));
-    diskmop_core::i18n::init(lang.map(String::as_str));
+    rebroom_core::i18n::init(lang.map(String::as_str));
     if flag("-V") || flag("--version") {
-        println!("diskmop {}", env!("CARGO_PKG_VERSION"));
+        println!("rebroom {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if flag("-h") || flag("--help") || flag("help") {
@@ -50,7 +50,7 @@ fn main() {
         return;
     }
     if flag("--no-cache") {
-        diskmop_core::scan_cache::disable();
+        rebroom_core::scan_cache::disable();
     }
     let ctx = Arc::new(Ctx::new(home.clone()));
     let sh = Arc::new(Shared::default());
@@ -116,20 +116,20 @@ fn main() {
     }
 }
 
-/// `diskmop undo [--yes]`: shows the last cleanup of this profile; with --yes puts back what went to
+/// `rebroom undo [--yes]`: shows the last cleanup of this profile; with --yes puts back what went to
 /// the Recycle Bin / Trash. Nothing else can be undone, and the listing says so.
 fn undo(ctx: &Ctx, yes: bool) {
-    let entries = diskmop_core::undo::last_session(ctx);
+    let entries = rebroom_core::undo::last_session(ctx);
     if entries.is_empty() {
         println!("{}", t!("undo.nothing"));
         return;
     }
-    use diskmop_core::undo::Kind;
+    use rebroom_core::undo::Kind;
     let of = |k: &Kind| entries.iter().filter(|e| &e.kind == k).collect::<Vec<_>>();
     let (trash, gone) = (of(&Kind::Trash), of(&Kind::Delete));
     let other: Vec<_> = entries.iter().filter(|e| matches!(e.kind, Kind::Other(_))).collect();
-    let size = |v: &[&diskmop_core::undo::Entry]| fsx::human(v.iter().map(|e| e.bytes).sum());
-    println!("{}", tf!("undo.header", when = diskmop_core::undo::when(entries[0].session), restorable = trash.len(), size = size(&trash), permanent = gone.len() + other.len()));
+    let size = |v: &[&rebroom_core::undo::Entry]| fsx::human(v.iter().map(|e| e.bytes).sum());
+    println!("{}", tf!("undo.header", when = rebroom_core::undo::when(entries[0].session), restorable = trash.len(), size = size(&trash), permanent = gone.len() + other.len()));
     let bin = card::bin_name();
     let rel = |w: &str| scan::rel(ctx, std::path::Path::new(w));
     if !trash.is_empty() {
@@ -163,7 +163,7 @@ fn undo(ctx: &Ctx, yes: bool) {
     println!();
     let mut ok = 0;
     for e in &trash {
-        match diskmop_core::undo::restore(ctx, e) {
+        match rebroom_core::undo::restore(ctx, e) {
             Ok(()) => {
                 ok += 1;
                 println!("  OK    {}", rel(&e.what));
@@ -175,7 +175,7 @@ fn undo(ctx: &Ctx, yes: bool) {
     println!("{}", tf!("undo.restored", n = ok, total = trash.len()));
 }
 
-/// `diskmop scan --card`: what can be freed, per category, as a card to share.
+/// `rebroom scan --card`: what can be freed, per category, as a card to share.
 fn scan_card(sh: &Arc<Shared>) {
     while !sh.all_done() {
         std::thread::sleep(Duration::from_millis(100));
@@ -235,7 +235,7 @@ fn report(ctx: &Arc<Ctx>, sh: &Arc<Shared>, auto_delete: bool, keepers: bool) {
     }
     let sel: Vec<_> = items.into_iter().filter(|i| matches!(i.action, Action::Delete | Action::Trash) && (keepers || !i.keeper) && (!keepers || i.cat == Cat::Dupes)).collect();
     println!("\n== {}", tf!("cli.auto_cleaning_items_test_mode", count = sel.len()));
-    diskmop_core::actions::run(ctx.clone(), sh.clone(), sel);
+    rebroom_core::actions::run(ctx.clone(), sh.clone(), sel);
     std::thread::sleep(Duration::from_millis(50));
     while sh.del_running.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(50));
@@ -310,7 +310,7 @@ fn clean(ctx: &Arc<Ctx>, sh: &Arc<Shared>, filters: &[String], yes: bool, show_c
     if !yes {
         return;
     }
-    diskmop_core::actions::run(ctx.clone(), sh.clone(), sel);
+    rebroom_core::actions::run(ctx.clone(), sh.clone(), sel);
     std::thread::sleep(Duration::from_millis(50));
     while sh.del_running.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(50));

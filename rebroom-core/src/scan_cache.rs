@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const HEADER: &str = "diskmop-scan-cache v2";
+const HEADER: &str = "rebroom-scan-cache v2";
 const SEP: char = '\u{1f}';
 /// Entries whose folder changed this recently are not stored: timestamps may be coarse.
 const SETTLE: Duration = Duration::from_secs(2);

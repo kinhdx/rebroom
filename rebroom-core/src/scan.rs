@@ -439,7 +439,7 @@ fn scan_ai(ctx: &Ctx, sh: &Shared) {
 
     // HF hub: one item per cached repo
     for r in HfRepo::list_all(&HfRepo::cache_dir(&ctx.home, ctx.test)) {
-        // HF_HOME may point anywhere (another drive); diskmop only deletes inside the user's folders
+        // HF_HOME may point anywhere (another drive); rebroom only deletes inside the user's folders
         let inside = [&ctx.home, &ctx.local, &ctx.roaming, &ctx.temp].iter().any(|b| r.path.starts_with(b));
         let mut it = Item::new(Cat::Ai, format!("HF hub — {}", r.name), if inside { Action::HfCacheRm } else { Action::Review });
         it.detail = rel(ctx, &r.path);

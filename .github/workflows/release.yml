@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: The tag matches the version in Cargo.toml
         run: |
-          for crate in diskmop-core diskmop-tui; do
+          for crate in rebroom-core rebroom-tui; do
             version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -n 1)
             if [ "v$version" != "$GITHUB_REF_NAME" ]; then
               echo "::error::tag $GITHUB_REF_NAME, but $crate is $version"
@@ -49,7 +49,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
-          sha256sum diskmop-* | tee SHA256SUMS
+          sha256sum rebroom-* | tee SHA256SUMS
           case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag $pre \
-            --title "diskmop ${GITHUB_REF_NAME#v}" --generate-notes diskmop-* SHA256SUMS
+            --title "rebroom ${GITHUB_REF_NAME#v}" --generate-notes rebroom-* SHA256SUMS

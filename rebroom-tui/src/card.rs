@@ -2,9 +2,9 @@
 //! Shareable summary card (`--card`): a small framed block of text, made to be screenshotted.
 
 use ratatui::text::Line;
-use diskmop_core::fsx::human;
-use diskmop_core::model::{Action, Cat, Item};
-use diskmop_core::{t, tf};
+use rebroom_core::fsx::human;
+use rebroom_core::model::{Action, Cat, Item};
+use rebroom_core::{t, tf};
 
 /// Display width of a string (wide characters count twice).
 fn width(s: &str) -> usize {
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn card_lines_are_all_the_same_width() {
-        let c = render("diskmop · 3 GB", &[("Dev projects", 2 << 30), ("Cache AI", 1 << 30), ("RAM", 0)], &["✓ đăng nhập được giữ".into()]);
+        let c = render("rebroom · 3 GB", &[("Dev projects", 2 << 30), ("Cache AI", 1 << 30), ("RAM", 0)], &["✓ đăng nhập được giữ".into()]);
         let widths: Vec<usize> = c.lines().map(width).collect();
         assert!(widths.iter().all(|w| *w == widths[0]), "{c}");
         assert!(!c.contains("RAM"), "empty rows are left out");

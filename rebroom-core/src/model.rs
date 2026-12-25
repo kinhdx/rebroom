@@ -230,7 +230,7 @@ pub struct Ctx {
     pub cache: PathBuf,
     /// System temp dir (cross-platform)
     pub temp: PathBuf,
-    /// Log directory: data_dir/diskmop/
+    /// Log directory: data_dir/rebroom/
     pub logdir: PathBuf,
     /// True when --home was given: system-wide paths (C:\, Recycle Bin, processes) are skipped.
     pub test: bool,
@@ -253,7 +253,7 @@ impl Ctx {
                 cache: h.join("AppData").join("Local"),
                 temp: h.join("AppData").join("Local").join("Temp"),
                 home: h,
-                logdir: real_home.join(".local").join("share").join("diskmop"),
+                logdir: real_home.join(".local").join("share").join("rebroom"),
                 test: true,
             },
             Some(h) if cfg!(target_os = "macos") => Ctx {
@@ -262,7 +262,7 @@ impl Ctx {
                 cache: h.join("Library").join("Caches"),
                 temp: h.join("tmp"),
                 home: h,
-                logdir: real_home.join(".local").join("share").join("diskmop"),
+                logdir: real_home.join(".local").join("share").join("rebroom"),
                 test: true,
             },
             Some(h) => Ctx {
@@ -271,7 +271,7 @@ impl Ctx {
                 cache: h.join(".cache"),
                 temp: h.join("tmp"),
                 home: h,
-                logdir: real_home.join(".local").join("share").join("diskmop"),
+                logdir: real_home.join(".local").join("share").join("rebroom"),
                 test: true,
             },
             None => {
@@ -282,28 +282,65 @@ impl Ctx {
                 let roaming = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
                 // %LOCALAPPDATA% on Windows, XDG_CACHE_HOME on Linux, ~/Library/Caches on macOS
                 let cache = dirs::cache_dir().unwrap_or_else(|| home.join(".cache"));
-                let logdir = local.join("diskmop");
+                let logdir = local.join("rebroom");
                 Ctx { home, local, roaming, cache, temp, logdir, test: false }
             }
         }
     }
 }
 
-/// The program used to be called "sweep": move its log folder (log, scan cache, undo journal) to
-/// the new name once. Only a folder holding this program's own files is taken, never another
-/// program's "sweep" folder, and nothing is overwritten.
+/// The program used to be called "diskmop", and "sweep" before that: move its log folder (log, scan
+/// cache, undo journal) to the new name once. Only a folder holding this program's own files is
+/// taken, never another program's folder of that name, and nothing is overwritten.
 fn adopt_old_logdir(logdir: &std::path::Path) {
-    let old = logdir.with_file_name("sweep");
-    if logdir.exists() || !old.is_dir() {
+    if logdir.exists() {
         return;
     }
-    let ours = std::fs::read_dir(&old).map(|rd| {
+    for name in ["diskmop", "sweep"] {
+        let old = logdir.with_file_name(name);
+        if holds_our_files(&old, name) {
+            let _ = std::fs::rename(&old, logdir);
+            return;
+        }
+    }
+}
+
+fn holds_our_files(dir: &std::path::Path, name: &str) -> bool {
+    let dated_log = format!("{name}-20");
+    std::fs::read_dir(dir).is_ok_and(|rd| {
         rd.flatten().any(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            n == "undo.tsv" || n == "scan-cache.tsv" || (n.starts_with("sweep-") && n.ends_with(".log"))
+            n == "undo.tsv" || n == "scan-cache.tsv" || (n.starts_with(&dated_log) && n.ends_with(".log"))
         })
-    });
-    if ours.unwrap_or(false) {
-        let _ = std::fs::rename(&old, logdir);
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_saved_under_an_old_name_is_taken_over_once() {
+        let root = std::env::temp_dir().join(format!("rebroom-adopt-test-{}", std::process::id()));
+        let new = root.join("rebroom");
+        let old = root.join("diskmop");
+        std::fs::create_dir_all(&old).unwrap();
+
+        // a folder of another program with the same name stays where it is
+        std::fs::write(old.join("settings.json"), "x").unwrap();
+        adopt_old_logdir(&new);
+        assert!(old.exists() && !new.exists());
+
+        // ours moves, and a later folder never replaces it
+        std::fs::write(old.join("undo.tsv"), "first").unwrap();
+        adopt_old_logdir(&new);
+        assert!(!old.exists());
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("undo.tsv"), "second").unwrap();
+        adopt_old_logdir(&new);
+        assert_eq!(std::fs::read_to_string(new.join("undo.tsv")).unwrap(), "first");
+        assert!(old.exists());
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

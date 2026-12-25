@@ -23,7 +23,7 @@ pub enum Kind {
     Trash,
     /// Removed for good.
     Delete,
-    /// Put back by `diskmop undo`.
+    /// Put back by `rebroom undo`.
     Restored,
     /// Any other action (`Kill`, `DockerPruneBuild`...): the action name.
     Other(String),
@@ -77,7 +77,7 @@ pub fn record(ctx: &Ctx, session: u64, kind: Kind, bytes: u64, what: &str) {
     let new = !path.exists();
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
         if new {
-            let _ = writeln!(f, "# diskmop undo journal v1: session, profile, test, kind, bytes, path or title");
+            let _ = writeln!(f, "# rebroom undo journal v1: session, profile, test, kind, bytes, path or title");
         }
         let _ = writeln!(f, "{session}\t{}\t{}\t{}\t{bytes}\t{}", esc(&ctx.home.to_string_lossy()), ctx.test as u8, kind.as_str(), esc(what));
     }
@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn journal_keeps_profiles_apart_and_hides_restored_entries() {
-        let dir = std::env::temp_dir().join(format!("diskmop-undo-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rebroom-undo-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let mk = |home: &str, test: bool| Ctx {
             home: PathBuf::from(home),

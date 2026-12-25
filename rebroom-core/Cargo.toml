@@ -1,9 +1,9 @@
 [package]
-name = "diskmop-core"
-version = "0.1.0-beta.3"
+name = "rebroom-core"
+version = "0.1.0-beta.4"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Core library for diskmop: scan, actions, dedup, platform integration"
+description = "Core library for rebroom: scan, actions, dedup, platform integration"
 
 [dependencies]
 rayon = "1.10"

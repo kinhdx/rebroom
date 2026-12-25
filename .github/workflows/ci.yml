@@ -41,12 +41,12 @@ jobs:
             os: windows-latest
             host: x86_64-pc-windows-gnu
             target: x86_64-pc-windows-gnu
-            exe: diskmop.exe
+            exe: rebroom.exe
           - name: linux-x64
             os: ubuntu-latest
             host: x86_64-unknown-linux-gnu
             target: x86_64-unknown-linux-musl
-            exe: diskmop
+            exe: rebroom
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -77,17 +77,17 @@ jobs:
           Copy-Item $exe, LICENSE, README.md, PRIVACY.md, CONTRIBUTING.md, THIRD-PARTY-NOTICES.txt pack
           New-Item -ItemType Directory pack/docs | Out-Null
           Copy-Item docs/known-issues.md pack/docs
-          $name = "diskmop-$version-${{ matrix.name }}"
+          $name = "rebroom-$version-${{ matrix.name }}"
           if ($IsWindows) { Compress-Archive pack/* "dist/$name.zip" } else { tar -czf "dist/$name.tar.gz" -C pack . }
           Get-ChildItem dist | Get-FileHash | Format-List
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: diskmop-${{ matrix.name }}
+          name: rebroom-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7
 
-  # diskmop only shows things on macOS for now, so this checks exactly that and ships nothing
+  # rebroom only shows things on macOS for now, so this checks exactly that and ships nothing
   macos:
     if: inputs.macos
     runs-on: macos-latest
@@ -105,6 +105,6 @@ jobs:
       - name: Build
         run: cargo build --release --locked
       - name: Smoke test (English)
-        run: ./tests/smoke.ps1 -Exe target/release/diskmop -Root "$env:RUNNER_TEMP/fakehome-en" -Lang en
+        run: ./tests/smoke.ps1 -Exe target/release/rebroom -Root "$env:RUNNER_TEMP/fakehome-en" -Lang en
       - name: Smoke test (Vietnamese)
-        run: ./tests/smoke.ps1 -Exe target/release/diskmop -Root "$env:RUNNER_TEMP/fakehome-vi" -Lang vi
+        run: ./tests/smoke.ps1 -Exe target/release/rebroom -Root "$env:RUNNER_TEMP/fakehome-vi" -Lang vi

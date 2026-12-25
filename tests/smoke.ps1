@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Runs a built diskmop on a synthetic profile and checks on disk what went and what stayed,
-# without trusting the numbers diskmop prints. Works in Windows PowerShell 5.1 and in pwsh.
-#   tests/smoke.ps1 -Exe <diskmop> -Root <scratch>/fakehome [-Lang en|vi]
-# -Root is wiped first. On macOS diskmop is view only, so there everything must stay.
+# Runs a built rebroom on a synthetic profile and checks on disk what went and what stayed,
+# without trusting the numbers rebroom prints. Works in Windows PowerShell 5.1 and in pwsh.
+#   tests/smoke.ps1 -Exe <rebroom> -Root <scratch>/fakehome [-Lang en|vi]
+# -Root is wiped first. On macOS rebroom is view only, so there everything must stay.
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Root, [string]$Lang = 'en')
 $ErrorActionPreference = 'Stop'
 if ($Root -notmatch 'fakehome') { throw 'Root must be a scratch folder whose path contains fakehome' }
@@ -16,9 +16,9 @@ if ($onMac -or $onLinux) {
     & "$PSScriptRoot/make-fake-home.ps1" -Root $Root
 }
 
-function Invoke-Diskmop([string[]]$Arguments) {
+function Invoke-Rebroom([string[]]$Arguments) {
     & $Exe @Arguments --home $Root --lang $Lang | Out-Host
-    if ($LASTEXITCODE) { throw "diskmop $Arguments exited $LASTEXITCODE" }
+    if ($LASTEXITCODE) { throw "rebroom $Arguments exited $LASTEXITCODE" }
 }
 $projects = 'Documents/Projects'
 $modules = 'node_' + 'modules'
@@ -49,10 +49,10 @@ function Test-Tree([string]$Step, [string[]]$MustStay, [string[]]$MustGo) {
 
 # the fixture itself must hold every path, or a check on it would prove nothing
 Test-Tree 'fixture' ($kept + $gone) @()
-Invoke-Diskmop scan
-Invoke-Diskmop --render-test
+Invoke-Rebroom scan
+Invoke-Rebroom --render-test
 Test-Tree 'read-only commands' ($kept + $gone) @()
-Invoke-Diskmop scan, --auto-delete
+Invoke-Rebroom scan, --auto-delete
 if ($onMac) { Test-Tree 'view only' ($kept + $gone) @() } else { Test-Tree 'clean' $kept $gone }
 # of the identical files at least one copy stays
 $copies = 'Downloads/movie.mp4', 'Downloads/movie-hardlink.mp4', 'Documents/copy/movie (1).mp4', 'Desktop/movie-backup.mp4'

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! i18n: English by default, Vietnamese when chosen or when the OS UI language is Vietnamese.
 //!
-//! Strings live in keyed locale files, one per language (`diskmop-core/locales/<lang>.toml`),
+//! Strings live in keyed locale files, one per language (`rebroom-core/locales/<lang>.toml`),
 //! embedded into the binary at build time:
 //! - `t!("scan.rebuild_cargo_build")` gives a `&'static str`;
 //! - `tf!("ui.item_count", count = n)` gives a `String` with every `{count}` filled in.
@@ -52,12 +52,12 @@ pub fn parse(s: &str) -> Option<Lang> {
     }
 }
 
-/// Picks the language: `--lang <code>` argument, then `DISKMOP_LANG`, then the OS UI language,
+/// Picks the language: `--lang <code>` argument, then `REBROOM_LANG`, then the OS UI language,
 /// then English.
 pub fn init(cli: Option<&str>) -> Lang {
     let lang = cli
         .and_then(parse)
-        .or_else(|| std::env::var("DISKMOP_LANG").ok().as_deref().and_then(parse))
+        .or_else(|| std::env::var("REBROOM_LANG").ok().as_deref().and_then(parse))
         .or_else(os_lang)
         .unwrap_or(Lang::En);
     set(lang);
@@ -241,7 +241,7 @@ mod tests {
         let en = parse_locale(EN_SRC).unwrap();
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let mut files = Vec::new();
-        for d in ["diskmop-core/src", "diskmop-core/src/platform", "diskmop-tui/src"] {
+        for d in ["rebroom-core/src", "rebroom-core/src/platform", "rebroom-tui/src"] {
             for e in std::fs::read_dir(root.join(d)).unwrap().flatten() {
                 let p = e.path();
                 if p.extension().map(|x| x == "rs").unwrap_or(false) && p.file_name().unwrap() != "i18n.rs" {

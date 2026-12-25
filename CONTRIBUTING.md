@@ -1,13 +1,13 @@
 # Contributing
 
-Thank you for trying diskmop.
+Thank you for trying rebroom.
 
 ## What helps most
 
 - **Bug reports.** Say what you ran, what you expected and what happened. Add the lines of the day
-  from the log (`%LOCALAPPDATA%\diskmop\diskmop-YYYY-MM-DD.log` on Windows) after removing anything
+  from the log (`%LOCALAPPDATA%\rebroom\rebroom-YYYY-MM-DD.log` on Windows) after removing anything
   private: the log contains paths.
-- **A cache or tool diskmop does not know yet.** Name the tool, where it keeps the data on each
+- **A cache or tool rebroom does not know yet.** Name the tool, where it keeps the data on each
   system, and how the data comes back after it is deleted (downloaded again, rebuilt, lost).
 - **A false alarm from an antivirus**, with the name of the product and of the detection.
 
@@ -18,7 +18,7 @@ code base so that it can also be offered under other terms than the GPL, and tha
 every line has one owner. Please open an issue instead and describe the change; fixes are then
 written in the project.
 
-Corrections to the documentation and to the translations in `diskmop-core/locales/` are welcome as
+Corrections to the documentation and to the translations in `rebroom-core/locales/` are welcome as
 issues too.
 
 ## Safety rules that will not change

@@ -18,7 +18,7 @@ F() {
   head -c "$(($2 * 1024))" /dev/zero | tr '\0' "${3:-x}" > "$ROOT/$1"
 }
 # old <relative path> <days>: set the modification time N days back. Linux cannot set the birth
-# time: a musl build of diskmop has no birth time and goes by mtime (these entries count as old),
+# time: a musl build of rebroom has no birth time and goes by mtime (these entries count as old),
 # a glibc build reads the birth time and sees them as new.
 old() {
   s=$(($(date +%s) - $2 * 86400))

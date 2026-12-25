@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["diskmop-core", "diskmop-tui"]
+members = ["rebroom-core", "rebroom-tui"]
 
 [profile.release]
 opt-level = 3

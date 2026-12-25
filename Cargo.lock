@@ -161,27 +161,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "diskmop-core"
-version = "0.1.0-beta.3"
-dependencies = [
- "dirs",
- "rayon",
- "sysinfo",
- "windows-sys 0.59.0",
- "winreg",
- "xxhash-rust",
-]
-
-[[package]]
-name = "diskmop-tui"
-version = "0.1.0-beta.3"
-dependencies = [
- "diskmop-core",
- "ratatui",
- "sysinfo",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -444,6 +423,27 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
+]
+
+[[package]]
+name = "rebroom-core"
+version = "0.1.0-beta.4"
+dependencies = [
+ "dirs",
+ "rayon",
+ "sysinfo",
+ "windows-sys 0.59.0",
+ "winreg",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "rebroom-tui"
+version = "0.1.0-beta.4"
+dependencies = [
+ "ratatui",
+ "rebroom-core",
+ "sysinfo",
 ]
 
 [[package]]

@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_file_open_without_delete_sharing_is_found_and_its_holder_named() {
-        let dir = std::env::temp_dir().join(format!("diskmop-lockers-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rebroom-lockers-test-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let f = dir.join("sub").join("held.bin");
         std::fs::write(&f, b"x").unwrap();
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn a_file_open_with_delete_sharing_does_not_block_its_folder() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("diskmop-lockers-share-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rebroom-lockers-share-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("shared.bin");
         std::fs::write(&f, b"x").unwrap();
