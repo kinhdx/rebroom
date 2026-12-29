@@ -5,6 +5,7 @@
 //! the same API. User-facing strings come from `locales/<lang>.toml` (`t!`/`tf!`, see `i18n`).
 
 pub mod actions;
+pub mod disk_map;
 pub mod dupes;
 pub mod fsx;
 pub mod i18n;

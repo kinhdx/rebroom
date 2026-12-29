@@ -29,7 +29,7 @@ fn last_file(ctx: &Ctx) -> PathBuf {
 /// `rebroom notify`: scan, decide, notify. Returns what it found so the CLI can print it.
 pub fn notify(ctx: &Ctx, sh: &Shared, min_gb: u64) {
     let items = sh.items.lock().unwrap().clone();
-    let total: u64 = Cat::ALL.iter().filter(|c| **c != Cat::Ram).map(|c| crate::card::reclaimable(&items, *c)).sum();
+    let total: u64 = Cat::FREES_DISK.iter().map(|c| crate::card::reclaimable(&items, *c, &ctx.home)).sum();
     let (free, size) = fsx::disk_free(&ctx.home);
     let low = crate::ui::level(free, size, true) == crate::ui::Level::Low;
     // a low disk lowers the bar, but a few MB are still not worth a notification

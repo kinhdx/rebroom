@@ -3,7 +3,8 @@
 
 use ratatui::text::Line;
 use rebroom_core::fsx::human;
-use rebroom_core::model::{Action, Cat, Item};
+use rebroom_core::model::{Cat, Item};
+use std::path::Path;
 use rebroom_core::{t, tf};
 
 /// Display width of a string (wide characters count twice).
@@ -11,11 +12,12 @@ fn width(s: &str) -> usize {
     Line::from(s).width()
 }
 
-/// Bytes a category frees: the same rule as the scan report (no keepers, no process ending).
-pub fn reclaimable(items: &[Item], c: Cat) -> u64 {
+/// Bytes a category frees on the disk of `home`: the same rule as the scan report (no keepers, no
+/// process ending, nothing on another drive).
+pub fn reclaimable(items: &[Item], c: Cat, home: &Path) -> u64 {
     items
         .iter()
-        .filter(|i| i.cat == c && i.action.actionable() && !i.keeper && !matches!(i.action, Action::Kill | Action::WslShutdown))
+        .filter(|i| i.cat == c && i.frees_disk() && i.other_drive(home).is_none())
         .map(|i| i.bytes)
         .sum()
 }

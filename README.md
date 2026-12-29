@@ -14,8 +14,9 @@ tools and editors, old temp files, duplicate files and forgotten dev processes.
 │    4  Temp & system  761 KB  │ │    ○  node_modules    ~\Documents\Projects\webapp  360 KB  ▰▰▰▰▰▱ │
 │    5  Duplicates       4 MB  │ │    ○  Python venv     ~\Documents\Projects\py      251 KB  ▰▰▰▰▱▱ │
 │    6  RAM                    │ │  ───────────────────────────────────────────────────────────────  │
-│    Can be freed   8 MB       │ │  Rust target   delete   1 files   last changed 0 days ago         │
-│    + 240 KB view only        │ │  rebuild: cargo build                                             │
+│    7  Whole disk   227.2 GB  │ │  Rust target   delete   1 files   last changed 0 days ago         │
+│    Can be freed   8 MB       │ │  rebuild: cargo build                                             │
+│    + 240 KB view only        │ │                                                                   │
 ╰──────────────────────────────╯ ╰───────────────────────────────────────────────────────────────────╯
  ✓ Logins kept  ·  Personal data: view only                                          Nothing selected
 ```
@@ -53,6 +54,7 @@ WSL, Docker VHDX, the Recycle Bin size and `C:\` system files are Windows-only.
 ```
 rebroom        full-screen UI: category sidebar + one list (←→ category, space tick, d clean, ? help)
 rebroom scan   text report, deletes nothing
+rebroom disk   what fills the whole disk, largest first (reads every folder, so it takes longer)
 rebroom clean "uv cache,npm cache" [--yes]
                clean items whose name contains one of the phrases (without --yes: show the plan only)
                --drop-logins     do not keep logins/sessions (default: keep)
@@ -113,6 +115,18 @@ A paid desktop app for Windows is planned; this command-line tool stays free and
 | Temp & system | %TEMP% entries untouched for 7 days, VS Code's downloaded update (any age, only while VS Code is closed), crash dumps, browser caches, Recycle Bin; Docker build cache, dangling images and stopped containers; the disk file of a WSL distro | permanently; Docker through its own `prune` commands (volumes are never touched); a WSL disk file is compacted (fstrim, WSL shut down, then compact, with administrator rights) and refused while a distro is running; newer %TEMP% entries (with the largest named), pagefile, Docker Desktop's disk file and Windows Update are view-only |
 | Duplicates | identical files ≥ 1 MB in Documents, Downloads, Desktop, Pictures, Videos, Music, OneDrive; files a sync program keeps online only are skipped, so nothing is downloaded | Recycle Bin; one copy of each group is always kept |
 | RAM | memory-heavy apps grouped by name, forgotten/duplicate dev servers with the ports they listen on (Windows), WSL | `taskkill /T` per item you tick |
+| Whole disk | what fills the disk that holds your profile: large folders and files, including Windows, installed programs and app data, with a hint for each; what cannot be read is a row of its own | view only |
+
+### How the numbers are counted
+
+- "Can be freed" and "view only" cover only the disk of the meter at the top. Items on another drive
+  (a WSL disk file or a model folder on `E:`) are marked with the drive and summed separately. RAM
+  is never part of a disk total.
+- uv and pnpm share files between their cache and your projects through hard links. Such a file is
+  counted only when deleting the item removes its last name, and the note says how much is shared.
+  Files under 16 KB are not checked for this.
+- The rows of "Whole disk" do not overlap and add up to the used space. It is scanned when you open
+  it, not with every scan.
 
 ## Safety
 
@@ -175,7 +189,7 @@ the archives and `SHA256SUMS`; publish it by hand. After changing dependencies, 
 Category sidebar on the left (doubles as the overview: size per category, total, scan state), one list
 panel with a detail area under a thin rule, and a status line (safe defaults · selection) plus the six most
 used keys. Colors live in one `theme` module and only reinforce what layout and weight already say.
-Below 100 columns the sidebar is hidden and the panel title becomes `‹ 1/6 Category ›`.
+Below 100 columns the sidebar is hidden and the panel title becomes `‹ 1/7 Category ›`.
 
 Keys move between categories with ←→ (the sidebar title shows the hint) and between rows with ↑↓;
 only the list ever has the focus, so space and d always act on what is highlighted. The mouse picks a

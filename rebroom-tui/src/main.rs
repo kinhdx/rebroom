@@ -29,6 +29,7 @@ fn main() {
         );
         println!("{}", t!("cli.sweep_full_screen_interface_scanning"));
         println!("{}", t!("cli.sweep_scan_text_report_deletes"));
+        println!("{}", t!("cli.disk"));
         println!("{}", t!("cli.sweep_clean_uv_cache_npm"));
         println!("{}", t!("cli.without_yes_only_prints_plan"));
         println!("{}", t!("cli.personal_data_view_only_allow"));
@@ -54,13 +55,17 @@ fn main() {
     }
     let ctx = Arc::new(Ctx::new(home.clone()));
     let sh = Arc::new(Shared::default());
+    if args.first().map(|a| a == "disk").unwrap_or(false) {
+        whole_disk(&ctx, &sh);
+        return;
+    }
     scan::start(ctx.clone(), sh.clone());
 
     if flag("--render-test") {
         while !sh.all_done() {
             std::thread::sleep(Duration::from_millis(100));
         }
-        for (w, h) in [(80u16, 24u16), (120, 30)] {
+        for (w, h) in [(80u16, 24u16), (100, 24), (120, 30)] {
             if let Err(e) = ui::render_selftest(ctx.clone(), sh.clone(), w, h) {
                 eprintln!("{}", tf!("cli.render_error", e = e));
                 std::process::exit(1);
@@ -88,7 +93,7 @@ fn main() {
     }
     if args.first().map(|a| a == "scan").unwrap_or(false) {
         if flag("--card") {
-            scan_card(&sh);
+            scan_card(&ctx, &sh);
             return;
         }
         report(&ctx, &sh, flag("--auto-delete"), flag("--include-keepers"));
@@ -176,19 +181,35 @@ fn undo(ctx: &Ctx, yes: bool) {
 }
 
 /// `rebroom scan --card`: what can be freed, per category, as a card to share.
-fn scan_card(sh: &Arc<Shared>) {
+fn scan_card(ctx: &Ctx, sh: &Arc<Shared>) {
     while !sh.all_done() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let items = sh.items.lock().unwrap().clone();
-    let rows: Vec<(&str, u64)> = Cat::ALL.iter().filter(|c| **c != Cat::Ram).map(|c| (c.name(), card::reclaimable(&items, *c))).collect();
+    let rows: Vec<(&str, u64)> = Cat::FREES_DISK.iter().map(|c| (c.name(), card::reclaimable(&items, *c, &ctx.home))).collect();
     let total: u64 = rows.iter().map(|(_, b)| b).sum();
-    let view: u64 = items.iter().filter(|i| i.action == Action::Review).map(|i| i.bytes).sum();
+    let view: u64 = items.iter().filter(|i| i.view_only_disk() && i.other_drive(&ctx.home).is_none()).map(|i| i.bytes).sum();
     let mut notes = vec![t!("card.safe_defaults").to_string()];
     if view > 0 {
         notes.push(tf!("card.view_only", size = fsx::human(view)));
     }
     println!("{}", card::render(&tf!("card.can_be_freed", size = fsx::human(total)), &rows, &notes));
+}
+
+/// `rebroom disk`: what fills the whole disk, largest first. Only reads.
+fn whole_disk(ctx: &Arc<Ctx>, sh: &Arc<Shared>) {
+    let t0 = std::time::Instant::now();
+    rebroom_core::disk_map::start(ctx.clone(), sh.clone());
+    while !sh.done[Cat::Disk as usize].load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let items = sh.items.lock().unwrap();
+    let total: u64 = items.iter().map(|i| i.bytes).sum();
+    println!("== {}", tf!("disk.header", size = fsx::human(total), free = fsx::human(fsx::disk_free(&ctx.home).0), secs = format!("{:.1}", t0.elapsed().as_secs_f64())));
+    for i in items.iter() {
+        println!("  {:>9}  {:>3.0}%  {:<34} {}", fsx::human(i.bytes), i.bytes as f64 * 100.0 / total.max(1) as f64, i.title, i.detail);
+        println!("                    {}", i.note);
+    }
 }
 
 fn report(ctx: &Arc<Ctx>, sh: &Arc<Shared>, auto_delete: bool, keepers: bool) {
@@ -200,9 +221,9 @@ fn report(ctx: &Arc<Ctx>, sh: &Arc<Shared>, auto_delete: bool, keepers: bool) {
         "{}",
         tf!("cli.scan_finished_s_cache_folders", secs = format!("{:.1}", sh.elapsed_ms.load(Ordering::Relaxed) as f64 / 1000.0), reused = sh.cache_hits.load(Ordering::Relaxed), read = sh.cache_misses.load(Ordering::Relaxed))
     );
-    let frees_disk = |i: &Item| i.action.actionable() && !i.keeper && !matches!(i.action, Action::Kill | Action::WslShutdown);
+    let frees_disk = |i: &Item| i.frees_disk() && i.other_drive(&ctx.home).is_none();
     let w = label_width(items.iter());
-    for c in Cat::ALL {
+    for c in Cat::ALL.into_iter().filter(|c| *c != Cat::Disk) {
         let mut v: Vec<_> = items.iter().filter(|i| i.cat == c).collect();
         v.sort_by_key(|i| std::cmp::Reverse(i.bytes));
         let total: u64 = v.iter().filter(|i| frees_disk(i)).map(|i| i.bytes).sum();
@@ -213,13 +234,18 @@ fn report(ctx: &Arc<Ctx>, sh: &Arc<Shared>, auto_delete: bool, keepers: bool) {
         }
     }
     // One number for the whole disk (RAM is memory, not disk space) and where most of it is.
-    let mut disk: Vec<_> = items.iter().filter(|i| i.cat != Cat::Ram && frees_disk(i)).collect();
+    let mut disk: Vec<_> = items.iter().filter(|i| frees_disk(i)).collect();
     disk.sort_by_key(|i| std::cmp::Reverse(i.bytes));
     println!("\n== {}", tf!("cli.total_can_be_freed", size = fsx::human(disk.iter().map(|i| i.bytes).sum()), count = disk.len()));
     if !disk.is_empty() {
         let list = disk.iter().take(3).map(|i| format!("{} {}", i.title, fsx::human(i.bytes))).collect::<Vec<_>>().join(" · ");
         println!("   {}", tf!("cli.largest", list = list));
     }
+    let elsewhere: u64 = items.iter().filter(|i| i.frees_disk() && i.other_drive(&ctx.home).is_some()).map(|i| i.bytes).sum();
+    if elsewhere > 0 {
+        println!("   {}", tf!("cli.other_drives", size = fsx::human(elsewhere)));
+    }
+    println!("   {}", t!("cli.see_whole_disk"));
     if !auto_delete {
         return;
     }
@@ -338,7 +364,7 @@ fn clean(ctx: &Arc<Ctx>, sh: &Arc<Shared>, filters: &[String], yes: bool, show_c
         tf!("cli.freed_kept_login_session_entries", size = fsx::human(total), kept = kept, path = log.display())
     );
     if show_card {
-        let rows: Vec<(&str, u64)> = Cat::ALL.iter().filter(|c| **c != Cat::Ram).map(|c| (c.name(), per_cat[*c as usize])).collect();
+        let rows: Vec<(&str, u64)> = Cat::FREES_DISK.iter().map(|c| (c.name(), per_cat[*c as usize])).collect();
         let mut notes = vec![if sh.drop_logins.load(Ordering::Relaxed) { t!("card.logins_not_kept").to_string() } else { tf!("card.logins_kept_n", n = kept) }];
         if restorable > 0 {
             notes.push(tf!("card.restorable", n = restorable, bin = card::bin_name()));

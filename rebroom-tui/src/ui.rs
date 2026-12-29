@@ -46,6 +46,8 @@ pub struct App {
     t0: Instant,
     /// Where the category lines and the list rows were drawn last, for mouse clicks.
     side: Rect,
+    /// Lines per category in the sidebar: 2, or 1 when the terminal is short.
+    side_step: u16,
     table: Rect,
 }
 
@@ -63,6 +65,7 @@ impl App {
             last_refresh: Instant::now() - Duration::from_secs(10),
             t0: Instant::now(),
             side: Rect::default(),
+            side_step: 2,
             table: Rect::default(),
         };
         a.refresh_stats();
@@ -77,6 +80,18 @@ impl App {
         self.disk = fsx::disk_free(&self.ctx.home);
         self.sys.refresh_memory();
         self.ram = (self.sys.available_memory(), self.sys.total_memory());
+    }
+
+    /// The whole-disk walk starts when its category is opened, after the normal scan: both at once
+    /// would only slow each other down.
+    fn start_disk_walk(&self) {
+        if self.cat() == Cat::Disk && self.sh.all_done() {
+            rebroom_core::disk_map::start(self.ctx.clone(), self.sh.clone());
+        }
+    }
+
+    fn disk_walk_running(&self) -> bool {
+        self.sh.disk_started.load(Ordering::Acquire) && !self.sh.done[Cat::Disk as usize].load(Ordering::Acquire)
     }
 
     fn cat(&self) -> Cat {
@@ -97,6 +112,7 @@ impl App {
     pub fn run(mut self, term: &mut DefaultTerminal) -> std::io::Result<()> {
         loop {
             self.refresh_stats();
+            self.start_disk_walk();
             if matches!(self.modal, Modal::Running) && !self.sh.del_running.load(Ordering::Relaxed) {
                 self.modal = Modal::Result(self.apply_results());
                 self.last_refresh = Instant::now() - Duration::from_secs(10);
@@ -165,7 +181,7 @@ impl App {
             KeyCode::Char('?') | KeyCode::F(1) => self.modal = Modal::Help,
             KeyCode::Tab | KeyCode::Right => self.tab = (self.tab + 1) % NCAT,
             KeyCode::BackTab | KeyCode::Left => self.tab = (self.tab + NCAT - 1) % NCAT,
-            KeyCode::Char(c @ '1'..='6') => self.tab = c as usize - '1' as usize,
+            KeyCode::Char(c @ '1'..='7') => self.tab = c as usize - '1' as usize,
             KeyCode::Down | KeyCode::Char('j') => st.select(Some((cur + 1).min(n.saturating_sub(1)))),
             KeyCode::Up | KeyCode::Char('k') => st.select(Some(cur.saturating_sub(1))),
             KeyCode::PageDown => st.select(Some((cur + 15).min(n.saturating_sub(1)))),
@@ -208,11 +224,11 @@ impl App {
             MouseEventKind::ScrollUp => {
                 self.on_key(KeyCode::Up);
             }
-            // each category takes its line plus a blank line
+            // each category takes its line plus, when there is room, a blank line
             _ if click && self.side.contains(pos) => {
-                let dy = (m.row - self.side.y) as usize;
-                if dy % 2 == 0 && dy / 2 < NCAT {
-                    self.tab = dy / 2;
+                let (dy, step) = ((m.row - self.side.y) as usize, self.side_step as usize);
+                if dy % step == 0 && dy / step < NCAT {
+                    self.tab = dy / step;
                 }
             }
             _ if click && self.table.contains(pos) => {
@@ -330,7 +346,7 @@ impl App {
     }
 
     fn rescan(&mut self) {
-        if !self.sh.all_done() || self.sh.del_running.load(Ordering::Relaxed) {
+        if !self.sh.all_done() || self.disk_walk_running() || self.sh.del_running.load(Ordering::Relaxed) {
             self.modal = Modal::Msg(t!("ui.scanning_wait_scan_finish_before").into());
             return;
         }
@@ -339,6 +355,7 @@ impl App {
             self.sh.files[i].store(0, Ordering::Relaxed);
             self.sh.done[i].store(false, Ordering::Relaxed);
         }
+        self.sh.disk_started.store(false, Ordering::Release);
         self.sh.elapsed_ms.store(0, Ordering::Relaxed);
         for s in self.state.iter_mut() {
             s.select(Some(0));
@@ -590,17 +607,23 @@ impl App {
         let block = panel(t!("ui.categories"), false).title(Line::from(" ← → ").right_aligned().fg(theme::MUTED));
         let inner = block.inner(area);
         f.render_widget(block, area);
-        self.side = Rect { height: (NCAT as u16 * 2).min(inner.height), ..inner };
+        // categories, up to four total lines and the scan state after a blank line
+        self.side_step = if inner.height >= NCAT as u16 * 2 + 6 { 2 } else { 1 };
+        self.side = Rect { height: (NCAT as u16 * self.side_step).min(inner.height), ..inner };
+        let home = self.ctx.home.clone();
         let w = inner.width as usize;
         let mut lines = Vec::new();
         for (i, c) in Cat::ALL.iter().enumerate() {
             let busy = !self.sh.done[*c as usize].load(Ordering::Relaxed);
-            let size = if busy {
+            let size = if *c == Cat::Disk {
+                // known without the walk: used space
+                if self.disk_walk_running() { spin.to_string() } else { human(self.disk.1.saturating_sub(self.disk.0)) }
+            } else if busy {
                 spin.to_string()
             } else if *c == Cat::Ram {
                 String::new()
             } else {
-                let b = reclaimable(items, *c);
+                let b = reclaimable(items, *c, &home);
                 if b > 0 { human(b) } else { "—".into() }
             };
             let name = format!("{}  {}", i + 1, c.name());
@@ -611,14 +634,24 @@ impl App {
                 Span::styled(if active { "▌ " } else { "  " }, Style::new().fg(theme::ACCENT).bg(if active { theme::SEL_BG } else { Color::Reset })),
                 Span::styled(format!("{name}{}{size}", " ".repeat(pad)), style),
             ]));
+            if self.side_step == 2 {
+                lines.push(Line::from(""));
+            }
+        }
+        if self.side_step == 1 {
             lines.push(Line::from(""));
         }
-        let total: u64 = Cat::ALL.iter().map(|c| reclaimable(items, *c)).sum();
-        let view: u64 = Cat::ALL.iter().map(|c| review(items, *c)).sum();
+        // only what is on the disk of the meter above; other drives get their own line
+        let total: u64 = Cat::FREES_DISK.iter().map(|c| reclaimable(items, *c, &home)).sum();
+        let view: u64 = items.iter().filter(|i| i.view_only_disk() && i.other_drive(&home).is_none()).map(|i| i.bytes).sum();
+        let elsewhere: u64 = items.iter().filter(|i| pending(i) && i.other_drive(&home).is_some()).map(|i| i.bytes).sum();
         lines.push(Line::from(t!("ui.can_freed")).fg(theme::TEXT2));
         lines.push(Line::from(format!("  {}", human(total))).bold().fg(theme::OK));
         if view > 0 {
             lines.push(Line::from(tf!("ui.view_only_total", size = human(view))).fg(theme::MUTED));
+        }
+        if elsewhere > 0 {
+            lines.push(Line::from(tf!("ui.other_drives_total", size = human(elsewhere))).fg(theme::MUTED));
         }
         lines.push(Line::from(""));
         let el = self.sh.elapsed_ms.load(Ordering::Relaxed);
@@ -635,7 +668,9 @@ impl App {
         let rows_ids = Self::rows(items, c);
         let busy = !self.sh.done[c as usize].load(Ordering::Relaxed);
         let title = if narrow { format!("‹ {}/{} {} ›", self.tab + 1, NCAT, c.name()) } else { c.name().to_string() };
-        let count = if busy { t!("ui.scanning_2").to_string() } else { tf!("ui.item_count", count = rows_ids.len()) };
+        let count = if c == Cat::Disk && busy {
+            tf!("ui.files_read", n = self.sh.files[c as usize].load(Ordering::Relaxed))
+        } else if busy { t!("ui.scanning_2").to_string() } else { tf!("ui.item_count", count = rows_ids.len()) };
         let block = panel(&title, true).title(Line::from(format!(" {count} ")).right_aligned().fg(theme::MUTED));
         let inner = block.inner(area);
         f.render_widget(block, area);
@@ -672,7 +707,9 @@ impl App {
                 } else {
                     ("○", Style::new().fg(theme::TEXT2))
                 };
-                let name_color = if locked {
+                let name_color = if c == Cat::Disk {
+                    Color::White // every row is view only here: gray would say nothing
+                } else if locked {
                     theme::MUTED
                 } else {
                     match it.action {
@@ -686,7 +723,12 @@ impl App {
                         _ => Color::White,
                     }
                 };
-                let tag = if c == Cat::Dupes && it.keeper {
+                let other = it.other_drive(&self.ctx.home).map(|d| tf!("ui.on_drive", drive = d));
+                let tag: Option<(&str, Color)> = if c == Cat::Disk {
+                    None
+                } else if let Some(o) = &other {
+                    Some((o, theme::WARN)) // cleaning it does not help the disk of the meter
+                } else if c == Cat::Dupes && it.keeper {
                     Some((t!("ui.keep"), theme::OK))
                 } else if it.personal {
                     Some((t!("ui.personal"), theme::MUTED))
@@ -707,9 +749,9 @@ impl App {
                 if wide {
                     cells.push(Cell::from(tail(&it.detail, loc_w)).fg(theme::MUTED));
                 }
-                cells.push(Cell::from(Line::from(human(it.bytes)).right_aligned()).style(Style::new().bold().fg(if locked { theme::MUTED } else { Color::White })));
+                cells.push(Cell::from(Line::from(human(it.bytes)).right_aligned()).style(Style::new().bold().fg(if locked && c != Cat::Disk { theme::MUTED } else { Color::White })));
                 if wide {
-                    cells.push(Cell::from(bar(it.bytes, max, 6)).fg(if locked { theme::MUTED } else { theme::ACCENT }));
+                    cells.push(Cell::from(bar(it.bytes, max, 6)).fg(if locked && c != Cat::Disk { theme::MUTED } else { theme::ACCENT }));
                 }
                 let mut r = Row::new(cells);
                 if c == Cat::Dupes && it.group % 2 == 1 {
@@ -830,16 +872,13 @@ pub(crate) fn actions_line(primary: (&str, &str, Color), secondary: (&str, &str)
     ])
 }
 
-fn reclaimable(items: &[Item], c: Cat) -> u64 {
-    items
-        .iter()
-        .filter(|i| i.cat == c && i.action.actionable() && !i.keeper && !i.personal && !matches!(i.status, Status::Done(_)) && !matches!(i.action, Action::Kill | Action::WslShutdown))
-        .map(|i| i.bytes)
-        .sum()
+/// Still to be cleaned, and allowed by the safe defaults.
+fn pending(i: &Item) -> bool {
+    i.frees_disk() && !i.personal && !matches!(i.status, Status::Done(_))
 }
 
-fn review(items: &[Item], c: Cat) -> u64 {
-    items.iter().filter(|i| i.cat == c && i.action == Action::Review).map(|i| i.bytes).sum()
+fn reclaimable(items: &[Item], c: Cat, home: &std::path::Path) -> u64 {
+    items.iter().filter(|i| i.cat == c && pending(i) && i.other_drive(home).is_none()).map(|i| i.bytes).sum()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -930,7 +969,7 @@ fn help_lines() -> Vec<Line<'static>> {
     let legend = |sym: &str, col: Color, d: &str| Line::from(vec![format!("  {sym:<15}").fg(col), d.to_string().fg(theme::TEXT2)]);
     vec![
         section(t!("ui.move")),
-        row("← →  1-6", t!("ui.switch_category")),
+        row("← →  1-7", t!("ui.switch_category")),
         row("↑ ↓  PgUp PgDn", t!("ui.move_between_rows")),
         row(t!("ui.mouse"), t!("ui.mouse_help")),
         Line::from(""),
@@ -981,6 +1020,10 @@ pub fn render_selftest(ctx: Arc<Ctx>, sh: Arc<Shared>, w: u16, h: u16) -> std::i
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
     let mut term = Terminal::new(TestBackend::new(w, h))?;
+    rebroom_core::disk_map::start(ctx.clone(), sh.clone());
+    while !sh.done[Cat::Disk as usize].load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let mut app = App::new(ctx, sh);
     let dump = |term: &Terminal<TestBackend>, label: &str| {
         let buf = term.backend().buffer();
@@ -1019,7 +1062,7 @@ pub fn render_selftest(ctx: Arc<Ctx>, sh: Arc<Shared>, w: u16, h: u16) -> std::i
     // mouse: a click on a category switches to it, a click in the confirm dialog does nothing
     let click = |x: u16, y: u16| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: x, row: y, modifiers: ratatui::crossterm::event::KeyModifiers::NONE };
     if app.side.height > 0 {
-        app.on_mouse(click(app.side.x + 2, app.side.y + 2));
+        app.on_mouse(click(app.side.x + 2, app.side.y + app.side_step));
         assert_eq!(app.tab, 1, "click on the second category");
     }
     app.tab = 0;

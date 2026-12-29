@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Scanners for each category. All are read-only; they only push `Item`s into `Shared`.
 
-use crate::fsx::{self, dir_size, older_children, Agg};
+use crate::fsx::{self, dir_size, dir_size_linked, older_children, Agg};
 use crate::{t, tf};
 use crate::model::{Action, Cat, Ctx, Item, Marker, Shared};
 use crate::platform::{compact, docker, paths};
@@ -32,9 +32,11 @@ const DOTNET_EXT: &[&str] = &["csproj", "vbproj", "fsproj"];
 pub fn start(ctx: Arc<Ctx>, sh: Arc<Shared>) {
     *sh.started.lock().unwrap() = Some(Instant::now());
     sh.complete.store(false, Ordering::Release);
-    sh.scans_left.store(Cat::ALL.len(), Ordering::Release);
+    // the whole-disk walk is not part of a scan: it takes much longer and runs only when asked for
+    let cats = Cat::ALL.into_iter().filter(|c| *c != Cat::Disk);
+    sh.scans_left.store(cats.clone().count(), Ordering::Release);
     crate::scan_cache::begin(ctx.logdir.join("scan-cache.tsv"));
-    for c in Cat::ALL {
+    for c in cats {
         let (ctx, sh) = (ctx.clone(), sh.clone());
         std::thread::spawn(move || {
             // A panicking scanner must still count down, or the whole app would wait forever.
@@ -45,6 +47,7 @@ pub fn start(ctx: Arc<Ctx>, sh: Arc<Shared>) {
                 Cat::Temp => scan_temp(&ctx, &sh),
                 Cat::Dupes => crate::dupes::scan(&ctx, &sh),
                 Cat::Ram => crate::procs::scan(&ctx, &sh),
+                Cat::Disk => {}
             }));
             if run.is_err() {
                 fsx::log_line(&ctx.logdir, &format!("ERROR scanner {c:?} panicked; its results are incomplete"));
@@ -64,7 +67,12 @@ pub fn start(ctx: Arc<Ctx>, sh: Arc<Shared>) {
 }
 
 pub fn rel(ctx: &Ctx, p: &Path) -> String {
-    p.strip_prefix(&ctx.home).map(|r| format!("~{}{}", std::path::MAIN_SEPARATOR, r.display())).unwrap_or_else(|_| p.display().to_string())
+    let full = || {
+        let s = p.display().to_string();
+        // the verbatim prefix is a Windows API detail; the drive letter is what the user needs to see
+        s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
+    };
+    p.strip_prefix(&ctx.home).map(|r| format!("~{}{}", std::path::MAIN_SEPARATOR, r.display())).unwrap_or_else(|_| full())
 }
 
 /// Joins a `/`-separated relative path (a literal in the tables below) on every platform.
@@ -147,7 +155,7 @@ fn discover(ctx: &Ctx, dir: &Path, ctr: &AtomicU64, hits: &Mutex<Vec<Hit>>) {
             continue;
         }
         if let Some((label, note, marker)) = classify(&name, &files, &exts, &p) {
-            let agg = dir_size(&p, ctr);
+            let agg = dir_size_linked(&p, ctr);
             hits.lock().unwrap().push(Hit { label, note, path: p, marker, agg });
         } else {
             next.push(p);
@@ -174,7 +182,7 @@ fn scan_dev(ctx: &Ctx, sh: &Shared) {
     sh.set_phase(Cat::Dev, t!("scan.searching_user_folder"));
     let hits = Mutex::new(Vec::new());
     discover(ctx, &ctx.home, ctr, &hits);
-    let mut groups: BTreeMap<(String, &'static str), (Item, usize)> = BTreeMap::new();
+    let mut groups: BTreeMap<(String, &'static str), (Item, Vec<Agg>)> = BTreeMap::new();
     for h in hits.into_inner().unwrap() {
         if h.agg.bytes == 0 {
             continue;
@@ -190,17 +198,17 @@ fn scan_dev(ctx: &Ctx, sh: &Shared) {
             } else {
                 h.note.to_string()
             };
-            (it, 0)
+            (it, vec![])
         });
         e.0.paths.push(h.path);
-        e.0.sizes.push(h.agg.bytes);
         e.0.markers.push(h.marker);
-        e.0.bytes += h.agg.bytes;
         e.0.files += h.agg.files;
         e.0.newest = fsx::max_time(e.0.newest, h.agg.newest);
-        e.1 += 1;
+        e.1.push(h.agg);
     }
-    for (_, (mut it, n)) in groups {
+    for (_, (mut it, parts)) in groups {
+        set_freed(&mut it, &parts);
+        let n = parts.len();
         if n > 1 {
             it.title = format!("{} ×{}", it.title, n);
         }
@@ -276,18 +284,30 @@ fn scan_tools(ctx: &Ctx, sh: &Shared) {
             if !p.is_dir() {
                 return None;
             }
-            let a = dir_size(&p, ctr);
+            let a = dir_size_linked(&p, ctr);
             if a.bytes == 0 {
                 return None;
             }
             let mut it = Item::new(Cat::Tools, *label, Action::Delete);
             it.detail = rel(ctx, &p);
             it.note = note.to_string();
-            fill(&mut it, vec![(p, a)]);
+            fill(&mut it, vec![(p, a.clone())]);
+            set_freed(&mut it, &[a]);
             Some(it)
         })
         .collect();
     found.into_iter().for_each(|i| sh.push(i));
+}
+
+/// Sizes become what deleting really frees; the difference is explained in the note. Files shared
+/// between two items count in neither, so a total is never more than what comes free.
+fn set_freed(it: &mut Item, parts: &[Agg]) {
+    it.sizes = fsx::freed_in_order(parts);
+    it.bytes = it.sizes.iter().sum();
+    let shared = parts.iter().map(|a| a.bytes).sum::<u64>() - it.bytes;
+    if shared >= 1 << 20 {
+        it.note = tf!("scan.shared_by_hard_links", note = it.note, size = fsx::human(shared));
+    }
 }
 
 fn fill(it: &mut Item, parts: Vec<(PathBuf, Agg)>) {
@@ -394,7 +414,7 @@ fn scan_ai(ctx: &Ctx, sh: &Shared) {
         let parts = match days {
             Some(d) => {
                 let (paths, sizes, _) = older_children(&p, d, ctr);
-                paths.into_iter().zip(sizes).map(|(p, s)| (p, Agg { bytes: s, files: 1, newest: None })).collect()
+                paths.into_iter().zip(sizes).map(|(p, s)| (p, Agg { bytes: s, files: 1, ..Default::default() })).collect()
             }
             None => vec![(p.clone(), dir_size(&p, ctr))],
         };
@@ -672,7 +692,7 @@ fn scan_temp(ctx: &Ctx, sh: &Shared) {
             let reclaimable = used.map(|u| file_size.saturating_sub(u));
             let action = if reclaimable != Some(0) { Action::CompactVhdx } else { Action::Review };
             let mut it = Item::new(Cat::Temp, format!("WSL — {} ({})", d.name, compact::human_vhdx(file_size, used)), action);
-            it.detail = d.vhdx.display().to_string();
+            it.detail = rel(ctx, &d.vhdx);
             let steps = t!("scan.compact_fstrim_shut_down_wsl");
             it.note = match reclaimable {
                 Some(0) => t!("scan.vhdx_already_optimized").into(),

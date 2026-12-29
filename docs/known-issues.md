@@ -36,7 +36,11 @@ once the program is gone. Then delete the program and, if you like, its data fol
   search downloads nothing. Synced files that are on the disk are compared like any other; moving
   one to the Recycle Bin also removes it at the sync service, as deleting it in Explorer would.
 - Sizes can be up to 24 hours old when a program appends to a file in place. `--no-cache` measures
-  everything again.
+  everything again. The same goes for space shared through hard links after another folder that
+  shares it was deleted.
+- "Whole disk" cannot look into folders that need administrator rights (Microsoft Store apps,
+  System Volume Information). They are part of the row "Not readable", together with the space
+  Windows reserves for updates.
 
 ## Platforms
 

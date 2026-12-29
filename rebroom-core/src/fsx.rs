@@ -22,11 +22,45 @@ const ATTR_READONLY: u32 = 0x1;
 const ATTR_REPARSE: u32 = 0x400;
 
 /// Total size / file count / newest modification time of a tree.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub struct Agg {
     pub bytes: u64,
     pub files: u64,
     pub newest: Option<SystemTime>,
+    /// Files with more than one name; only filled by `dir_size_linked`.
+    pub links: Vec<Link>,
+}
+
+/// One name of a file that has several (hard links, as uv and pnpm make between their cache and
+/// the projects). Its space is freed only when the last name goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Link {
+    /// File number, unique on its volume.
+    pub id: u64,
+    /// How many names the file has in total.
+    pub count: u32,
+    pub bytes: u64,
+}
+
+/// Bytes each folder really frees when they are deleted in this order. A file with several names
+/// counts where its last name goes, and nowhere while a name outside these folders is left.
+pub fn freed_in_order(parts: &[Agg]) -> Vec<u64> {
+    let mut gone: std::collections::HashMap<u64, u32> = Default::default();
+    parts
+        .iter()
+        .map(|a| {
+            let mut freed = a.bytes;
+            for l in &a.links {
+                freed = freed.saturating_sub(l.bytes);
+                let n = gone.entry(l.id).or_default();
+                *n += 1;
+                if *n == l.count {
+                    freed += l.bytes;
+                }
+            }
+            freed
+        })
+        .collect()
 }
 
 impl Agg {
@@ -34,6 +68,7 @@ impl Agg {
         self.bytes += o.bytes;
         self.files += o.files;
         self.newest = max_time(self.newest, o.newest);
+        self.links.extend(o.links);
         self
     }
 }
@@ -118,6 +153,37 @@ pub fn is_link_or_remote(md: &fs::Metadata) -> bool {
 }
 
 #[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    #[test]
+    fn shared_files_count_only_where_the_last_name_goes() {
+        let l = |id, count| Link { id, count, bytes: 10 };
+        let a = |bytes, links| Agg { bytes, links, ..Default::default() };
+        assert_eq!(freed_in_order(&[a(100, vec![])]), [100]);
+        assert_eq!(freed_in_order(&[a(100, vec![l(1, 2)])]), [90], "the other name is elsewhere");
+        assert_eq!(freed_in_order(&[a(100, vec![l(1, 2), l(1, 2)])]), [90], "two names inside: the file counts once");
+        assert_eq!(freed_in_order(&[a(100, vec![l(1, 2)]), a(50, vec![l(1, 2)])]), [90, 50]);
+    }
+
+    #[test]
+    fn a_cache_linked_into_a_project_frees_only_its_own_files() {
+        let root = std::env::temp_dir().join(format!("rebroom-link-test-{}", std::process::id()));
+        let (cache, venv) = (root.join("cache"), root.join("venv"));
+        fs::create_dir_all(&cache).unwrap();
+        fs::create_dir_all(&venv).unwrap();
+        fs::write(cache.join("shared.bin"), vec![1; 200_000]).unwrap();
+        fs::write(cache.join("own.bin"), vec![1; 100_000]).unwrap();
+        fs::hard_link(cache.join("shared.bin"), venv.join("shared.bin")).unwrap();
+        let ctr = AtomicU64::new(0);
+        let (c, v) = (size_live(&cache, &ctr, true), size_live(&venv, &ctr, true));
+        assert_eq!((c.bytes, freed_in_order(&[c.clone()])), (300_000, vec![100_000]));
+        assert_eq!(freed_in_order(&[c, v]), [100_000, 200_000]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod cloud_tests {
     use super::{cloud_only_bits, synced_local_bits};
 
@@ -150,9 +216,55 @@ fn is_readonly(md: &fs::Metadata) -> bool {
     }
 }
 
+/// Smaller files are not asked for their link count: every question opens the file, and small
+/// files hardly change the total. They count as if they had one name.
+pub const LINK_MIN: u64 = 16 * 1024;
+
+/// (file number, number of names) of a file. Opens it for its attributes only: the content is not
+/// read and an online-only file is not downloaded.
+#[cfg(windows)]
+pub fn links_of(p: &Path, _md: &fs::Metadata) -> Option<(u64, u32)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES};
+    let f = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(p).ok()?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) } == 0 {
+        return None;
+    }
+    Some((((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64, info.nNumberOfLinks))
+}
+
+#[cfg(not(windows))]
+pub fn links_of(_p: &Path, md: &fs::Metadata) -> Option<(u64, u32)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((md.ino(), md.nlink() as u32))
+}
+
+/// Space a file takes on the disk: compressed and sparse files take less than their length.
+#[cfg(windows)]
+pub fn allocated(p: &Path, md: &fs::Metadata) -> u64 {
+    use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, INVALID_FILE_SIZE};
+    const SPARSE_OR_COMPRESSED: u32 = 0x200 | 0x800;
+    if md.file_attributes() & SPARSE_OR_COMPRESSED != 0 {
+        let mut high = 0u32;
+        let low = unsafe { GetCompressedFileSizeW(wide(p.as_os_str()).as_ptr(), &mut high) };
+        if low != INVALID_FILE_SIZE {
+            return ((high as u64) << 32) | low as u64;
+        }
+    }
+    md.len().div_ceil(4096) * 4096
+}
+
+#[cfg(not(windows))]
+pub fn allocated(_p: &Path, md: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(md) * 512
+}
+
 /// One directory level: aggregate of its direct files + its (non-reparse) subdirectories.
 /// On Windows `DirEntry::metadata` comes from the directory listing itself (no extra syscall).
-fn read_level(p: &Path) -> Option<(Agg, Vec<PathBuf>)> {
+/// `links` also collects the files that have several names.
+fn read_level(p: &Path, links: bool) -> Option<(Agg, Vec<PathBuf>)> {
     let rd = fs::read_dir(p).ok()?;
     let mut agg = Agg::default();
     let mut subs = Vec::new();
@@ -167,6 +279,11 @@ fn read_level(p: &Path) -> Option<(Agg, Vec<PathBuf>)> {
             agg.bytes += md.len();
             agg.files += 1;
             agg.newest = max_time(agg.newest, touched(&md));
+            if links && md.len() >= LINK_MIN {
+                if let Some((id, count)) = links_of(&e.path(), &md).filter(|(_, n)| *n > 1) {
+                    agg.links.push(Link { id, count, bytes: md.len() });
+                }
+            }
         }
     }
     Some((agg, subs))
@@ -175,45 +292,58 @@ fn read_level(p: &Path) -> Option<(Agg, Vec<PathBuf>)> {
 /// Parallel recursive size. Reuses the per-folder scan cache when a scan session is active;
 /// see `scan_cache` for what can lag. Never follows junctions/symlinks/reparse points.
 pub fn dir_size(p: &Path, ctr: &AtomicU64) -> Agg {
+    sized(p, ctr, false)
+}
+
+/// `dir_size` that also collects hard links, for folders offered for deletion (`freed_in_order`).
+pub fn dir_size_linked(p: &Path, ctr: &AtomicU64) -> Agg {
+    sized(p, ctr, true)
+}
+
+fn sized(p: &Path, ctr: &AtomicU64, links: bool) -> Agg {
     match scan_cache::session() {
-        Some(s) => dir_size_cached(p, ctr, &s),
-        None => dir_size_live(p, ctr),
+        Some(s) => dir_size_cached(p, ctr, &s, links),
+        None => size_live(p, ctr, links),
     }
 }
 
 /// Recursive size read straight from disk (no cache). Used wherever age or post-delete
 /// numbers drive a decision.
 pub fn dir_size_live(p: &Path, ctr: &AtomicU64) -> Agg {
-    let Some((agg, subs)) = read_level(p) else { return Agg::default() };
+    size_live(p, ctr, false)
+}
+
+fn size_live(p: &Path, ctr: &AtomicU64, links: bool) -> Agg {
+    let Some((agg, subs)) = read_level(p, links) else { return Agg::default() };
     ctr.fetch_add(agg.files, Ordering::Relaxed);
-    let sub = subs.par_iter().map(|d| dir_size_live(d, ctr)).reduce(Agg::default, |a, b| a.merge(b));
+    let sub = subs.par_iter().map(|d| size_live(d, ctr, links)).reduce(Agg::default, |a, b| a.merge(b));
     agg.merge(sub)
 }
 
-fn dir_size_cached(p: &Path, ctr: &AtomicU64, s: &Session) -> Agg {
+fn dir_size_cached(p: &Path, ctr: &AtomicU64, s: &Session, links: bool) -> Agg {
     let key = p.to_str();
     let mtime = fs::symlink_metadata(p).ok().and_then(|m| m.modified().ok()).and_then(scan_cache::nanos);
     let level = match (key, mtime) {
-        (Some(k), Some(mt)) => match s.lookup(k, mt) {
+        (Some(k), Some(mt)) => match s.lookup(k, mt, links) {
             Some(e) => {
                 let subs = e.subdirs.iter().map(|n| p.join(n)).collect();
-                Some((Agg { bytes: e.bytes, files: e.files, newest: scan_cache::from_nanos(e.newest) }, subs))
+                Some((Agg { bytes: e.bytes, files: e.files, newest: scan_cache::from_nanos(e.newest), links: e.links.unwrap_or_default() }, subs))
             }
-            None => read_level(p).inspect(|(a, subs)| {
+            None => read_level(p, links).inspect(|(a, subs)| {
                 // names that are not valid Unicode cannot round-trip through the file: don't cache
                 let names: Option<Vec<String>> = subs.iter().map(|d| d.file_name()?.to_str().map(str::to_string)).collect();
                 if let Some(subdirs) = names {
                     let newest = a.newest.and_then(scan_cache::nanos).unwrap_or(0);
                     let read_at = scan_cache::nanos(SystemTime::now()).unwrap_or(0);
-                    s.store(k, scan_cache::Entry { mtime: mt, read_at, bytes: a.bytes, files: a.files, newest, subdirs });
+                    s.store(k, scan_cache::Entry { mtime: mt, read_at, bytes: a.bytes, files: a.files, newest, links: links.then(|| a.links.clone()), subdirs });
                 }
             }),
         },
-        _ => read_level(p),
+        _ => read_level(p, links),
     };
     let Some((agg, subs)) = level else { return Agg::default() };
     ctr.fetch_add(agg.files, Ordering::Relaxed);
-    let sub = subs.par_iter().map(|d| dir_size_cached(d, ctr, s)).reduce(Agg::default, |a, b| a.merge(b));
+    let sub = subs.par_iter().map(|d| dir_size_cached(d, ctr, s, links)).reduce(Agg::default, |a, b| a.merge(b));
     agg.merge(sub)
 }
 
@@ -223,7 +353,7 @@ pub fn path_size(p: &Path, ctr: &AtomicU64) -> Agg {
     match fs::symlink_metadata(p) {
         Ok(md) if is_reparse(&md) => Agg::default(),
         Ok(md) if md.is_dir() => dir_size_live(p, ctr),
-        Ok(md) => Agg { bytes: md.len(), files: 1, newest: touched(&md) },
+        Ok(md) => Agg { bytes: md.len(), files: 1, newest: touched(&md), links: vec![] },
         Err(_) => Agg::default(),
     }
 }
@@ -261,8 +391,8 @@ pub fn unzip(found: Vec<(PathBuf, Agg)>) -> (Vec<PathBuf>, Vec<u64>, Agg) {
     let mut total = Agg::default();
     let (mut paths, mut sizes) = (vec![], vec![]);
     for (p, a) in found {
-        total = total.merge(a);
         sizes.push(a.bytes);
+        total = total.merge(a);
         paths.push(p);
     }
     (paths, sizes, total)

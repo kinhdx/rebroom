@@ -2,12 +2,12 @@
 //! Shared data model between scanners, actions and the UI.
 
 use crate::t;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime};
 
-pub const NCAT: usize = 6;
+pub const NCAT: usize = 7;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cat {
@@ -17,10 +17,15 @@ pub enum Cat {
     Temp = 3,
     Dupes = 4,
     Ram = 5,
+    /// The whole disk, largest first: view only, scanned only when asked for (`disk_map`).
+    Disk = 6,
 }
 
 impl Cat {
-    pub const ALL: [Cat; NCAT] = [Cat::Dev, Cat::Tools, Cat::Ai, Cat::Temp, Cat::Dupes, Cat::Ram];
+    pub const ALL: [Cat; NCAT] = [Cat::Dev, Cat::Tools, Cat::Ai, Cat::Temp, Cat::Dupes, Cat::Ram, Cat::Disk];
+    /// Categories whose items free disk space. RAM is memory, and the whole-disk rows cover the
+    /// same files again: neither may be added to a disk total.
+    pub const FREES_DISK: [Cat; 5] = [Cat::Dev, Cat::Tools, Cat::Ai, Cat::Temp, Cat::Dupes];
     pub fn name(self) -> &'static str {
         match self {
             Cat::Dev => t!("model.dev_projects"),
@@ -29,6 +34,7 @@ impl Cat {
             Cat::Temp => t!("model.temp_system"),
             Cat::Dupes => t!("model.duplicates"),
             Cat::Ram => t!("model.ram"),
+            Cat::Disk => t!("model.whole_disk"),
         }
     }
     pub fn hint(self) -> &'static str {
@@ -39,6 +45,7 @@ impl Cat {
             Cat::Temp => t!("model.old_temp_files_browser_caches"),
             Cat::Dupes => t!("model.identical_files_oldest_copy_kept"),
             Cat::Ram => t!("model.memory_hungry_apps_forgotten_dev"),
+            Cat::Disk => t!("model.whole_disk_hint"),
         }
     }
 }
@@ -167,6 +174,34 @@ impl Item {
             status: Status::Pending,
         }
     }
+
+    /// Drive letter of an item that is not on the disk of `home` ("E:"): cleaning it does not help
+    /// that disk. Always `None` where disks have no letters.
+    pub fn other_drive(&self, home: &Path) -> Option<String> {
+        let d = drive(self.paths.first()?)?;
+        (Some(d) != drive(home)).then(|| format!("{d}:"))
+    }
+
+    /// Counted in "can be freed": an action that frees disk space, not a kept copy.
+    pub fn frees_disk(&self) -> bool {
+        Cat::FREES_DISK.contains(&self.cat) && self.action.actionable() && !self.keeper
+    }
+
+    /// Counted in "view only": disk space that is shown but not offered.
+    pub fn view_only_disk(&self) -> bool {
+        Cat::FREES_DISK.contains(&self.cat) && self.action == Action::Review
+    }
+}
+
+fn drive(p: &Path) -> Option<char> {
+    use std::path::{Component, Prefix};
+    match p.components().next()? {
+        Component::Prefix(x) => match x.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => Some((d as char).to_ascii_uppercase()),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 #[derive(Default)]
@@ -184,6 +219,8 @@ pub struct Shared {
     pub scans_left: AtomicUsize,
     /// Set only after the last scanner saved the cache and stored the timing.
     pub complete: AtomicBool,
+    /// The whole-disk walk was asked for since the last scan (it ends with `done[Cat::Disk]`).
+    pub disk_started: AtomicBool,
     // deletion progress
     pub del_running: AtomicBool,
     pub del_total: AtomicUsize,
@@ -318,6 +355,29 @@ fn holds_our_files(dir: &std::path::Path, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ram_and_the_whole_disk_rows_are_not_disk_totals() {
+        for (cat, counted) in [(Cat::Temp, true), (Cat::Ram, false), (Cat::Disk, false)] {
+            assert_eq!(Item::new(cat, "x", Action::Review).view_only_disk(), counted, "{cat:?}");
+        }
+        assert!(!Item::new(Cat::Ram, "x", Action::Kill).frees_disk());
+        assert!(Item::new(Cat::Dev, "x", Action::Delete).frees_disk());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn items_on_another_drive_are_recognised() {
+        let on = |p: &str| {
+            let mut it = Item::new(Cat::Temp, "x", Action::Delete);
+            it.paths = vec![PathBuf::from(p)];
+            it.other_drive(Path::new(r"C:\Users\me"))
+        };
+        assert_eq!(on(r"\\?\E:\WSL\ext4.vhdx").as_deref(), Some("E:"));
+        assert_eq!(on(r"e:\models").as_deref(), Some("E:"));
+        assert_eq!(on(r"c:\x"), None);
+        assert_eq!(Item::new(Cat::Temp, "no path", Action::EmptyBin).other_drive(Path::new(r"C:\")), None);
+    }
 
     #[test]
     fn data_saved_under_an_old_name_is_taken_over_once() {

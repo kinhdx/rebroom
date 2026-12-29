@@ -9,12 +9,15 @@
 //! Limitation: a file rewritten in place does not touch its folder's mtime, so its cached size
 //! and time can lag until the folder itself changes. To bound that lag every entry expires
 //! `MAX_AGE` after it was read from disk. Age-based selection (`older_children`) and the
-//! post-delete re-measure never use this cache.
+//! post-delete re-measure never use this cache. Link counts lag in the same way: a name added or
+//! removed in another folder does not touch this one.
 //!
 //! File format (TSV, one directory per line; Win32 forbids control characters in names, so TAB
 //! and 0x1F are safe separators):
-//! `path \t mtime_ns \t read_at_ns \t bytes \t files \t newest_ns(0 = none) \t subdir names joined by 0x1F`
+//! `path \t mtime_ns \t read_at_ns \t bytes \t files \t newest_ns(0 = none) \t links \t subdir names joined by 0x1F`
+//! links: `-` = not looked at, else `id:count:bytes` joined by commas
 
+use crate::fsx::Link;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
@@ -23,7 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const HEADER: &str = "rebroom-scan-cache v2";
+const HEADER: &str = "rebroom-scan-cache v3";
 const SEP: char = '\u{1f}';
 /// Entries whose folder changed this recently are not stored: timestamps may be coarse.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -38,6 +41,8 @@ pub struct Entry {
     pub bytes: u64,
     pub files: u64,
     pub newest: u64,
+    /// Files with several names; `None` when the folder was read without looking for them.
+    pub links: Option<Vec<Link>>,
     pub subdirs: Vec<String>,
 }
 
@@ -90,10 +95,11 @@ pub fn finish() -> Option<(u64, u64)> {
 }
 
 impl Session {
-    /// Cached entry for `key` if the folder's mtime still matches and the entry is not expired.
-    pub fn lookup(&self, key: &str, mtime: u64) -> Option<Entry> {
+    /// Cached entry for `key` if the folder's mtime still matches and the entry is not expired
+    /// (and knows the hard links, when `links` asks for them).
+    pub fn lookup(&self, key: &str, mtime: u64, links: bool) -> Option<Entry> {
         let fresh_after = nanos(SystemTime::now() - MAX_AGE).unwrap_or(0);
-        let e = self.old.get(key).filter(|e| e.mtime == mtime && e.read_at > fresh_after)?.clone();
+        let e = self.old.get(key).filter(|e| e.mtime == mtime && e.read_at > fresh_after && (!links || e.links.is_some()))?.clone();
         self.hits.fetch_add(1, Ordering::Relaxed);
         self.new.lock().unwrap().insert(key.to_string(), e.clone());
         Some(e)
@@ -120,13 +126,30 @@ fn parse(s: &str) -> HashMap<String, Entry> {
             let path = f.next()?.to_string();
             let mut num = || f.next()?.parse::<u64>().ok();
             let (mtime, read_at, bytes, files, newest) = (num()?, num()?, num()?, num()?, num()?);
+            let links = match f.next()? {
+                "-" => None,
+                "" => Some(vec![]),
+                x => Some(x.split(',').map(parse_link).collect::<Option<Vec<Link>>>()?),
+            };
             let subdirs = match f.next()? {
                 "" => vec![],
                 x => x.split(SEP).map(str::to_string).collect(),
             };
-            Some((path, Entry { mtime, read_at, bytes, files, newest, subdirs }))
+            Some((path, Entry { mtime, read_at, bytes, files, newest, links, subdirs }))
         })
         .collect()
+}
+
+fn parse_link(s: &str) -> Option<Link> {
+    let mut f = s.split(':');
+    Some(Link { id: f.next()?.parse().ok()?, count: f.next()?.parse().ok()?, bytes: f.next()?.parse().ok()? })
+}
+
+fn links_field(links: &Option<Vec<Link>>) -> String {
+    match links {
+        None => "-".into(),
+        Some(v) => v.iter().map(|l| format!("{}:{}:{}", l.id, l.count, l.bytes)).collect::<Vec<_>>().join(","),
+    }
 }
 
 fn save(s: &Session) -> std::io::Result<()> {
@@ -139,9 +162,23 @@ fn save(s: &Session) -> std::io::Result<()> {
         writeln!(w, "{HEADER}")?;
         for (k, e) in s.new.lock().unwrap().iter() {
             let subs = e.subdirs.join(&SEP.to_string());
-            writeln!(w, "{k}\t{}\t{}\t{}\t{}\t{}\t{subs}", e.mtime, e.read_at, e.bytes, e.files, e.newest)?;
+            writeln!(w, "{k}\t{}\t{}\t{}\t{}\t{}\t{}\t{subs}", e.mtime, e.read_at, e.bytes, e.files, e.newest, links_field(&e.links))?;
         }
         w.flush()?;
     }
     fs::rename(&tmp, &s.file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_survive_the_file_format() {
+        for links in [None, Some(vec![]), Some(vec![Link { id: 7, count: 2, bytes: 99 }, Link { id: 8, count: 3, bytes: 1 }])] {
+            let line = format!("{HEADER}\n/a\t1\t2\t3\t4\t5\t{}\tx{SEP}y\n", links_field(&links));
+            let e = &parse(&line)["/a"];
+            assert_eq!((e.links.clone(), e.subdirs.len()), (links, 2));
+        }
+    }
 }

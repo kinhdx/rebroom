@@ -226,23 +226,29 @@ pub fn run(ctx: Arc<Ctx>, sh: Arc<Shared>, items: Vec<Item>) {
                 }
                 // a model folder is removed whole, like any cache folder
                 Action::Delete | Action::LmStudioRm | Action::HfCacheRm => {
-                    let (mut freed, mut errs) = (0u64, Vec::new());
+                    let (mut freed, mut removed, mut errs) = (0u64, false, Vec::new());
                     for (i, p) in it.paths.iter().enumerate() {
                         let m = it.markers.get(i).cloned().unwrap_or(Marker::None);
                         if let Err(e) = check_path(&ctx, p, &m, &in_use) {
                             errs.push(format!("{}: {e}", rel(&ctx, p)));
                             continue;
                         }
+                        // what the scan said comes free; less than the size when files are shared by hard links
                         let before = it.sizes.get(i).copied().unwrap_or(0);
+                        let size = path_size(p, &ctr).bytes;
                         // browser/Electron/AI-tool caches and temp may hold cookies/tokens; package caches and
                         // dev build folders never do (and are full of files named tokens.py, sessions.js...)
                         // (model folders hold no logins; skipping files there would leave a broken model)
                         let guarded = it.action == Action::Delete && matches!(it.cat, crate::model::Cat::Ai | crate::model::Cat::Temp);
                         let r = if keep_logins && guarded { fsx::remove_keeping_logins(p, &mut kept) } else { fsx::remove_path(p) };
                         let left = if p.exists() { path_size(p, &ctr).bytes } else { 0 };
-                        freed += before.saturating_sub(left);
-                        if left < before {
-                            undo::record(&ctx, session, Kind::Delete, before - left, &p.to_string_lossy());
+                        let got = if left == 0 { before } else { before.min(size.saturating_sub(left)) };
+                        let went = left < size || !p.exists();
+                        freed += got;
+                        removed |= went;
+                        // a folder of shared files may free nothing, but it is gone all the same
+                        if went {
+                            undo::record(&ctx, session, Kind::Delete, got, &p.to_string_lossy());
                         }
                         if let Err(e) = r {
                             if left > 0 {
@@ -254,7 +260,7 @@ pub fn run(ctx: Arc<Ctx>, sh: Arc<Shared>, items: Vec<Item>) {
                     }
                     if errs.is_empty() {
                         Status::Done(freed)
-                    } else if freed > 0 {
+                    } else if removed {
                         fsx::log_line(&ctx.logdir, &format!("PART {} | {}", it.title, errs.join("; ")));
                         sh.del_kept.lock().unwrap().push((it.id, errs.iter().take(2).cloned().collect::<Vec<_>>().join("; ")));
                         Status::Done(freed)
