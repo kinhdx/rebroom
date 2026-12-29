@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: kinhdx.rebroom
-PackageVersion: 0.1.0-beta.4
+PackageVersion: 0.1.0-beta.5
 PackageLocale: en-US
 Publisher: kinhdx
 PublisherUrl: https://github.com/kinhdx
